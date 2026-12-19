@@ -13,12 +13,13 @@ import java.util.concurrent.Executors
  */
 internal class AiController(
     private val store: AiProviderStore,
+    private val planStore: TrainingPlanStore,
     private val transport: AiTransport,
     private val toolExecutor: (String, JSONObject) -> String,
     private val emit: (JSONObject) -> Unit,
 ) {
     constructor(context: Context, toolExecutor: (String, JSONObject) -> String, emit: (JSONObject) -> Unit) :
-        this(AiProviderStore(context), HttpAiTransport(), toolExecutor, emit)
+        this(AiProviderStore(context), TrainingPlanStore(context), HttpAiTransport(), toolExecutor, emit)
 
     private val protocol = PanelMcpProtocol { name, arguments -> toolExecutor(name, arguments) }
     private val tools: JSONArray = protocol.toolDefinitions()
@@ -28,12 +29,16 @@ internal class AiController(
     @Volatile private var currentToken: AiCancelToken? = null
     @Volatile private var currentRequest: String? = null
     @Volatile private var running = false
+    @Volatile private var planRequest: String? = null
     @Volatile private var lastAutoUpdate = 0L
+    @Volatile private var lastAutoPlanCheck = 0L
     private var sequence = 0
 
     fun state(): JSONObject {
         val providers = JSONArray()
         for (provider in store.list()) providers.put(provider.toJson())
+        val sessionId = store.activeSessionId()
+        val transcript = if (sessionId != null) store.sessionMessages(sessionId) else JSONArray()
         return JSONObject()
             .put("providers", providers)
             .put("activeId", store.activeId() ?: JSONObject.NULL)
@@ -41,9 +46,27 @@ internal class AiController(
             .put("autoUpdate", store.autoUpdate())
             .put("busy", running)
             .put("insight", store.insight() ?: JSONObject.NULL)
-            .put("transcript", store.transcript())
+            .put("sessionId", sessionId ?: JSONObject.NULL)
+            .put("sessions", store.sessionSummaries())
+            .put("transcript", transcript)
             .put("presets", AiPresets.presetsJson())
     }
+
+    /** Called when the AI page opens: resumes today's conversation or starts a new one for the day. */
+    fun ensureTodaySession(): JSONObject = runCatching {
+        store.ensureTodaySession(LocalDate.now().toString())
+        JSONObject().put("ok", true)
+    }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法开始新对话") }
+
+    fun newSession(): JSONObject = runCatching {
+        store.newSession(LocalDate.now().toString())
+        JSONObject().put("ok", true)
+    }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法开启新对话") }
+
+    fun selectSession(id: String): JSONObject = runCatching {
+        store.selectSession(id)
+        JSONObject().put("ok", true)
+    }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法打开对话") }
 
     fun saveProvider(input: JSONObject): JSONObject = try {
         JSONObject().put("ok", true).put("provider", store.save(input).toJson())
@@ -178,13 +201,19 @@ internal class AiController(
         if (mode == "chat" && text.isEmpty()) {
             return JSONObject().put("ok", false).put("error", "empty")
         }
+        val today = LocalDate.now().toString()
+        val session = if (mode == "chat") store.activeSession() else null
+        if (mode == "chat" && (session == null || session.optString("date") != today)) {
+            return JSONObject().put("ok", false).put("error", "history")
+        }
+        val sessionId = session?.optString("id")
         val key = store.keyFor(provider.id)
         val requestId = launch()
         agentExecutor.execute {
             val startedAt = System.currentTimeMillis()
             emitSafely(JSONObject().put("type", "started").put("requestId", requestId).put("mode", mode))
             if (mode == "insight") runInsight(requestId, provider, key, startedAt)
-            else runChat(requestId, provider, key, text, startedAt)
+            else runChat(requestId, provider, key, text, startedAt, sessionId!!)
         }
         return JSONObject().put("ok", true).put("requestId", requestId)
     }
@@ -211,6 +240,201 @@ internal class AiController(
         }
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Optional AI training plan
+    // ---------------------------------------------------------------------------------------------
+
+    fun planState(): JSONObject = JSONObject()
+        .put("enabled", planStore.enabled())
+        .put("busy", planRequest != null)
+        .put("plan", planStore.plan() ?: JSONObject.NULL)
+        .put("consent", store.consent())
+        .put("hasProvider", store.active() != null)
+
+    fun planSetEnabled(value: Boolean): JSONObject {
+        planStore.setEnabled(value)
+        return planState()
+    }
+
+    fun planGenerate(input: JSONObject): JSONObject {
+        if (!planStore.enabled()) return JSONObject().put("ok", false).put("error", "disabled")
+        if (!store.consent()) return JSONObject().put("ok", false).put("error", "consent")
+        val provider = store.active() ?: return JSONObject().put("ok", false).put("error", "provider")
+        val instruction = input.optString("instruction").trim().take(600)
+        val previous = planStore.plan()
+        val key = store.keyFor(provider.id)
+        val requestId = launch()
+        planRequest = requestId
+        agentExecutor.execute {
+            emitSafely(JSONObject().put("type", "plan_started").put("requestId", requestId).put("action", "generate"))
+            try {
+                val plan = runPlanGenerate(requestId, provider, key, instruction, previous)
+                if (plan != null) {
+                    planStore.savePlan(plan)
+                    emitSafely(
+                        JSONObject().put("type", "plan_done").put("requestId", requestId).put("action", "generate")
+                            .put("plan", plan).put("message", "训练计划已生成"),
+                    )
+                } else {
+                    emitSafely(JSONObject().put("type", "plan_error").put("requestId", requestId).put("message", "AI 没有返回有效的训练计划，请重试"))
+                }
+            } catch (error: Exception) {
+                emitSafely(JSONObject().put("type", "plan_error").put("requestId", requestId).put("message", error.message ?: "训练计划生成失败"))
+            } finally {
+                finish(requestId)
+            }
+        }
+        return JSONObject().put("ok", true).put("requestId", requestId)
+    }
+
+    fun planCheck(): JSONObject {
+        if (!planStore.enabled()) return JSONObject().put("ok", false).put("error", "disabled")
+        if (!store.consent()) return JSONObject().put("ok", false).put("error", "consent")
+        val provider = store.active() ?: return JSONObject().put("ok", false).put("error", "provider")
+        val plan = planStore.plan() ?: return JSONObject().put("ok", false).put("error", "noplan")
+        val key = store.keyFor(provider.id)
+        val requestId = launch()
+        planRequest = requestId
+        dispatchPlanCheck(requestId, provider, key, plan)
+        return JSONObject().put("ok", true).put("requestId", requestId)
+    }
+
+    fun maybeAutoPlanCheck(dataChanged: Boolean) {
+        if (!dataChanged || running) return
+        if (!planStore.enabled() || !store.consent()) return
+        val plan = planStore.plan() ?: return
+        val provider = store.active() ?: return
+        val now = System.currentTimeMillis()
+        val last = maxOf(planStore.lastCheckAt(), lastAutoPlanCheck)
+        if (now - last < AUTO_PLAN_CHECK_MIN_INTERVAL_MS) return
+        lastAutoPlanCheck = now
+        val key = store.keyFor(provider.id)
+        val requestId = launch()
+        planRequest = requestId
+        dispatchPlanCheck(requestId, provider, key, plan)
+    }
+
+    private fun dispatchPlanCheck(requestId: String, provider: AiProvider, key: String?, plan: JSONObject) {
+        agentExecutor.execute {
+            emitSafely(JSONObject().put("type", "plan_started").put("requestId", requestId).put("action", "check"))
+            try {
+                val review = runPlanCheck(requestId, provider, key, plan)
+                if (review != null) {
+                    val merged = mergePlanReview(plan, review, provider)
+                    planStore.savePlan(merged)
+                    planStore.setLastCheckAt(System.currentTimeMillis())
+                    emitSafely(
+                        JSONObject().put("type", "plan_done").put("requestId", requestId).put("action", "check")
+                            .put("plan", merged).put("message", review.optString("comment").ifEmpty { "已更新完成情况" }),
+                    )
+                } else {
+                    emitSafely(JSONObject().put("type", "plan_error").put("requestId", requestId).put("message", "AI 没有返回有效的评估结果"))
+                }
+            } catch (error: Exception) {
+                emitSafely(JSONObject().put("type", "plan_error").put("requestId", requestId).put("message", error.message ?: "训练计划评估失败"))
+            } finally {
+                finish(requestId)
+            }
+        }
+    }
+
+    private fun prefetchContext(tools: List<Pair<String, JSONObject>>): String {
+        val context = StringBuilder()
+        for ((name, arguments) in tools) {
+            val text = runCatching { toolExecutor(name, arguments) }.getOrElse { "{\"error\":\"数据暂不可用\"}" }
+            val capped = if (text.length > MAX_PREFETCH_CHARS) text.take(MAX_PREFETCH_CHARS) + "…" else text
+            context.append("### ").append(name).append("\n").append(capped).append("\n\n")
+        }
+        return context.toString()
+    }
+
+    private fun runPlanGenerate(
+        requestId: String,
+        provider: AiProvider,
+        key: String?,
+        instruction: String,
+        previous: JSONObject?,
+    ): JSONObject? {
+        val token = currentToken ?: return null
+        val today = LocalDate.now()
+        val context = prefetchContext(
+            listOf("get_health_overview" to JSONObject().put("days", 14), "list_workouts" to JSONObject().put("limit", 10)),
+        )
+        val prompt = StringBuilder()
+            .append("今天是 ").append(today).append("。下面是从本机健康数据库预取的近期数据（JSON），需要更多细节时可以调用工具查询。\n\n")
+            .append(context)
+        if (previous != null) {
+            prompt.append("## 当前训练计划（JSON，可在此基础上按用户要求调整）\n").append(previous).append("\n\n")
+        }
+        if (instruction.isNotEmpty()) {
+            prompt.append("## 用户的要求\n").append(instruction).append("\n\n")
+        } else {
+            prompt.append("用户没有额外要求，请根据数据自行制定合适的计划。\n\n")
+        }
+        prompt.append("请制定从今天（").append(today).append("）开始连续 7 天的训练计划，并严格按约定的 JSON 结构输出。")
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", AiPrompts.PLAN_GENERATE))
+            .put(JSONObject().put("role", "user").put("content", prompt.toString()))
+        val content = runAgent(requestId, provider, key, messages, token)
+        if (content.isNullOrBlank()) return null
+        val now = System.currentTimeMillis()
+        return AiPlanParser.parsePlan(content, today)?.apply {
+            put("provider", provider.name).put("model", provider.model)
+            put("createdAt", now).put("updatedAt", now)
+        }
+    }
+
+    private fun runPlanCheck(requestId: String, provider: AiProvider, key: String?, plan: JSONObject): JSONObject? {
+        val token = currentToken ?: return null
+        val today = LocalDate.now()
+        val context = prefetchContext(
+            listOf("get_health_overview" to JSONObject().put("days", 10), "list_workouts" to JSONObject().put("limit", 20)),
+        )
+        val prompt = "今天是 $today。下面是用户当前的训练计划（JSON）和从本机健康数据库预取的近期数据（JSON），需要更多细节时可以调用工具查询。\n\n" +
+            "## 当前训练计划\n$plan\n\n## 近期数据\n$context\n" +
+            "请逐日评估计划截至今天（$today）的完成情况，并严格按约定的 JSON 结构输出。"
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", AiPrompts.PLAN_CHECK))
+            .put(JSONObject().put("role", "user").put("content", prompt))
+        val content = runAgent(requestId, provider, key, messages, token)
+        if (content.isNullOrBlank()) return null
+        return AiPlanParser.parseReview(content)
+    }
+
+    private fun mergePlanReview(plan: JSONObject, review: JSONObject, provider: AiProvider): JSONObject {
+        val merged = JSONObject(plan.toString())
+        val reviewDays = HashMap<String, JSONObject>()
+        val rawReview = review.optJSONArray("days") ?: JSONArray()
+        for (i in 0 until rawReview.length()) {
+            val item = rawReview.optJSONObject(i) ?: continue
+            reviewDays[item.optString("date")] = item
+        }
+        val today = LocalDate.now().toString()
+        val days = merged.optJSONArray("days") ?: JSONArray()
+        for (i in 0 until days.length()) {
+            val day = days.optJSONObject(i) ?: continue
+            val date = day.optString("date")
+            val entry = reviewDays[date]
+            if (entry != null) {
+                day.put("status", entry.optString("status", "pending"))
+                day.put("actual", entry.optString("actual", ""))
+                day.put("note", entry.optString("note", ""))
+            } else if (date < today && day.optString("status") == "pending") {
+                day.put("status", "missed")
+            }
+        }
+        merged.put(
+            "review",
+            JSONObject().put("completion", review.optString("completion"))
+                .put("status", review.optString("status"))
+                .put("comment", review.optString("comment"))
+                .put("updatedAt", System.currentTimeMillis())
+                .put("provider", provider.name).put("model", provider.model),
+        )
+        merged.put("updatedAt", System.currentTimeMillis())
+        return merged
+    }
+
     fun shutdown() {
         cancel()
         agentExecutor.shutdownNow()
@@ -229,6 +453,7 @@ internal class AiController(
 
     private fun finish(requestId: String) {
         synchronized(this) {
+            if (planRequest == requestId) planRequest = null
             if (currentRequest == requestId) {
                 running = false
                 currentToken = null
@@ -262,7 +487,7 @@ internal class AiController(
         }
     }
 
-    private fun runChat(requestId: String, provider: AiProvider, key: String?, text: String, startedAt: Long) {
+    private fun runChat(requestId: String, provider: AiProvider, key: String?, text: String, startedAt: Long, sessionId: String) {
         val token = currentToken ?: return
         var usage: JSONObject? = null
         var reasoning = ""
@@ -270,11 +495,11 @@ internal class AiController(
         val usedTools = JSONArray()
         val pendingTools = HashMap<String, JSONObject>()
         try {
-            val transcript = store.transcript()
+            val transcript = store.sessionMessages(sessionId)
             transcript.put(
                 JSONObject().put("role", "user").put("text", text).put("tools", JSONArray()).put("ts", System.currentTimeMillis()),
             )
-            store.saveTranscript(transcript)
+            store.saveSessionMessages(sessionId, transcript)
             content = runAgent(
                 requestId, provider, key, buildChatMessages(transcript), token,
                 onToolStart = { event ->
@@ -291,13 +516,15 @@ internal class AiController(
                 },
             )
             if (content != null) {
-                val updated = store.transcript()
+                val updated = store.sessionMessages(sessionId)
                 val message = JSONObject().put("role", "assistant").put("text", content).put("tools", usedTools)
                     .put("ts", System.currentTimeMillis())
                 if (reasoning.isNotEmpty()) message.put("reasoning", reasoning.take(4000))
                 updated.put(message)
-                store.saveTranscript(updated)
-                emitSafely(JSONObject().put("type", "message").put("requestId", requestId).put("message", message))
+                store.saveSessionMessages(sessionId, updated)
+                emitSafely(
+                    JSONObject().put("type", "message").put("requestId", requestId).put("sessionId", sessionId).put("message", message),
+                )
                 emitDone(requestId, usage, startedAt)
             }
         } catch (error: Exception) {
@@ -400,5 +627,6 @@ internal class AiController(
     companion object {
         private const val MAX_PREFETCH_CHARS = 24_000
         private const val AUTO_UPDATE_MIN_INTERVAL_MS = 30 * 60 * 1000L
+        private const val AUTO_PLAN_CHECK_MIN_INTERVAL_MS = 2 * 60 * 60 * 1000L
     }
 }

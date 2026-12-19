@@ -7,6 +7,9 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -166,18 +169,189 @@ internal class AiProviderStore(context: Context) {
         else prefs.edit().putString(KEY_INSIGHT, insight.toString()).apply()
     }
 
-    @Synchronized
-    fun transcript(): JSONArray = prefs.getString(KEY_TRANSCRIPT, null)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+    // ---- Chat sessions: conversations are grouped by local day. The first time the AI page is opened
+    // on a new day a fresh conversation starts; older days stay available as read-only history. ----
 
-    @Synchronized
-    fun saveTranscript(transcript: JSONArray) {
-        val trimmed = JSONArray()
-        val start = (transcript.length() - MAX_TRANSCRIPT).coerceAtLeast(0)
-        for (i in start until transcript.length()) transcript.opt(i)?.let { trimmed.put(it) }
-        prefs.edit().putString(KEY_TRANSCRIPT, trimmed.toString()).apply()
+    private fun loadSessions(): JSONArray {
+        val stored = prefs.getString(KEY_SESSIONS, null)?.let { runCatching { JSONArray(it) }.getOrNull() }
+        if (stored != null) return stored
+        // One-time migration of the legacy single transcript into a dated session.
+        val legacy = prefs.getString(KEY_TRANSCRIPT, null)?.let { runCatching { JSONArray(it) }.getOrNull() }
+        val sessions = JSONArray()
+        if (legacy != null) {
+            val messages = JSONArray()
+            var latest = System.currentTimeMillis()
+            for (i in 0 until legacy.length()) {
+                val item = legacy.optJSONObject(i) ?: continue
+                messages.put(item)
+                val ts = item.optLong("ts", 0L)
+                if (ts > 0L) latest = ts
+            }
+            if (messages.length() > 0) {
+                sessions.put(
+                    JSONObject().put("id", newSessionId()).put("date", dateOf(latest)).put("createdAt", latest)
+                        .put("updatedAt", latest).put("messages", messages),
+                )
+                prefs.edit().putString(KEY_SESSIONS, sessions.toString()).remove(KEY_TRANSCRIPT).apply()
+            }
+        }
+        return sessions
     }
 
-    fun clearTranscript() = prefs.edit().remove(KEY_TRANSCRIPT).apply()
+    private fun saveSessions(sessions: JSONArray) {
+        val items = ArrayList<JSONObject>()
+        for (i in 0 until sessions.length()) sessions.optJSONObject(i)?.let { items.add(it) }
+        items.sortByDescending { it.optLong("updatedAt", 0L) }
+        val kept = JSONArray()
+        for ((index, session) in items.withIndex()) {
+            if (index >= MAX_SESSIONS) break
+            val messages = session.optJSONArray("messages") ?: JSONArray()
+            if (messages.length() > MAX_SESSION_MESSAGES) {
+                val trimmed = JSONArray()
+                for (j in messages.length() - MAX_SESSION_MESSAGES until messages.length()) {
+                    messages.opt(j)?.let { trimmed.put(it) }
+                }
+                session.put("messages", trimmed)
+            }
+            kept.put(session)
+        }
+        prefs.edit().putString(KEY_SESSIONS, kept.toString()).apply()
+    }
+
+    private fun createSession(sessions: JSONArray, today: String): JSONObject {
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("id", newSessionId()).put("date", today)
+            .put("createdAt", now).put("updatedAt", now).put("messages", JSONArray())
+        sessions.put(session)
+        saveSessions(sessions)
+        return session
+    }
+
+    private fun findSession(sessions: JSONArray, id: String?): JSONObject? {
+        if (id.isNullOrEmpty()) return null
+        for (i in 0 until sessions.length()) {
+            val session = sessions.optJSONObject(i) ?: continue
+            if (session.optString("id") == id) return session
+        }
+        return null
+    }
+
+    /** Selects today's most recent conversation, creating one when none exists for today. */
+    @Synchronized
+    fun ensureTodaySession(today: String): String {
+        val sessions = loadSessions()
+        val stored = prefs.getString(KEY_ACTIVE_SESSION, null)
+        val current = findSession(sessions, stored)
+        if (current != null && current.optString("date") == today) return current.optString("id")
+        var latestToday: JSONObject? = null
+        for (i in 0 until sessions.length()) {
+            val session = sessions.optJSONObject(i) ?: continue
+            if (session.optString("date") != today) continue
+            if (latestToday == null || session.optLong("updatedAt", 0L) > latestToday.optLong("updatedAt", 0L)) {
+                latestToday = session
+            }
+        }
+        val target = latestToday ?: createSession(sessions, today)
+        val id = target.optString("id")
+        prefs.edit().putString(KEY_ACTIVE_SESSION, id).apply()
+        return id
+    }
+
+    /** Starts a new conversation for today (reusing the active one only when it is today's and empty). */
+    @Synchronized
+    fun newSession(today: String): String {
+        val sessions = loadSessions()
+        val stored = prefs.getString(KEY_ACTIVE_SESSION, null)
+        val current = findSession(sessions, stored)
+        if (current != null && current.optString("date") == today) {
+            val messages = current.optJSONArray("messages")
+            if (messages == null || messages.length() == 0) return current.optString("id")
+        }
+        val created = createSession(sessions, today)
+        val id = created.optString("id")
+        prefs.edit().putString(KEY_ACTIVE_SESSION, id).apply()
+        return id
+    }
+
+    @Synchronized
+    fun selectSession(id: String) {
+        val sessions = loadSessions()
+        require(findSession(sessions, id) != null) { "对话不存在" }
+        prefs.edit().putString(KEY_ACTIVE_SESSION, id).apply()
+    }
+
+    @Synchronized
+    fun activeSessionId(): String? {
+        val sessions = loadSessions()
+        val stored = prefs.getString(KEY_ACTIVE_SESSION, null)
+        if (findSession(sessions, stored) != null) return stored
+        var best: String? = null
+        var bestAt = -1L
+        for (i in 0 until sessions.length()) {
+            val session = sessions.optJSONObject(i) ?: continue
+            val at = session.optLong("updatedAt", 0L)
+            if (at > bestAt) {
+                bestAt = at
+                best = session.optString("id")
+            }
+        }
+        return best
+    }
+
+    @Synchronized
+    fun activeSession(): JSONObject? = findSession(loadSessions(), activeSessionId())
+
+    @Synchronized
+    fun sessionMessages(id: String): JSONArray {
+        val messages = findSession(loadSessions(), id)?.optJSONArray("messages") ?: return JSONArray()
+        return JSONArray(messages.toString())
+    }
+
+    @Synchronized
+    fun saveSessionMessages(id: String, messages: JSONArray) {
+        val sessions = loadSessions()
+        val session = findSession(sessions, id) ?: return
+        session.put("messages", JSONArray(messages.toString()))
+        session.put("updatedAt", System.currentTimeMillis())
+        saveSessions(sessions)
+    }
+
+    /** Summary rows for the history list / day picker, newest first. */
+    @Synchronized
+    fun sessionSummaries(): JSONArray {
+        val sessions = loadSessions()
+        val items = ArrayList<JSONObject>()
+        for (i in 0 until sessions.length()) sessions.optJSONObject(i)?.let { items.add(it) }
+        items.sortByDescending { it.optLong("updatedAt", 0L) }
+        val out = JSONArray()
+        for (session in items) {
+            val messages = session.optJSONArray("messages") ?: JSONArray()
+            out.put(
+                JSONObject().put("id", session.optString("id")).put("date", session.optString("date"))
+                    .put("createdAt", session.optLong("createdAt", 0L)).put("updatedAt", session.optLong("updatedAt", 0L))
+                    .put("count", messages.length()).put("preview", previewOf(messages)),
+            )
+        }
+        return out
+    }
+
+    private fun previewOf(messages: JSONArray): String {
+        for (i in 0 until messages.length()) {
+            val text = messages.optJSONObject(i)?.optString("text")?.trim().orEmpty()
+            if (text.isNotEmpty()) return text.replace(Regex("\\s+"), " ").take(60)
+        }
+        return ""
+    }
+
+    private fun dateOf(ts: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ts))
+
+    private fun newSessionId(): String = "s" + System.currentTimeMillis().toString(36) + UUID.randomUUID().toString().take(4)
+
+    @Synchronized
+    fun clearTranscript() {
+        prefs.edit().remove(KEY_SESSIONS).remove(KEY_ACTIVE_SESSION).remove(KEY_TRANSCRIPT).apply()
+    }
+
     fun clearInsight() = prefs.edit().remove(KEY_INSIGHT).apply()
 
     private fun rawList(): List<Raw> {
@@ -216,6 +390,9 @@ internal class AiProviderStore(context: Context) {
         private const val KEY_AUTO_UPDATE = "auto_update"
         private const val KEY_INSIGHT = "insight"
         private const val KEY_TRANSCRIPT = "transcript"
-        private const val MAX_TRANSCRIPT = 60
+        private const val KEY_SESSIONS = "sessions"
+        private const val KEY_ACTIVE_SESSION = "active_session"
+        private const val MAX_SESSIONS = 60
+        private const val MAX_SESSION_MESSAGES = 100
     }
 }

@@ -45,8 +45,8 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="/icon.png?v=1">
   <link rel="stylesheet" href="/static/dashboard-glass.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=114">
-  <link rel="stylesheet" href="/static/ai-insight.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=115">
+  <link rel="stylesheet" href="/static/ai-insight.css?v=4">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
 </head>
 <body>
@@ -214,6 +214,11 @@
             <span id="ai-view-subline-text"></span>
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
           </button>
+          <button id="ai-history-bar" class="ai-history-bar hidden" type="button" aria-label="选择要查看的对话日期" aria-haspopup="dialog">
+            <span class="ai-history-bar-label">历史对话</span>
+            <span id="ai-history-bar-date"></span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
           <div id="ai-view-body" class="detail-body"></div>
         </div>
       </section>
@@ -320,6 +325,8 @@
         <div class="workouts-toolbar">
           <div id="sport-filter-pills" class="h-scroll-pills"></div>
         </div>
+
+        <section id="training-plan-section" class="training-plan-section hidden" aria-label="训练计划"></section>
 
         <div id="workouts-layout" class="workouts-layout">
           <div id="workout-list" class="workout-list"></div>
@@ -473,6 +480,10 @@
             <div class="settings-row settings-row-action">
               <div><div class="row-title">AI 解读</div><div class="row-sub">读取健康摘要并对话，支持自定义 AI 服务商</div></div>
               <button class="liquid-pill pill-action-btn" id="ai-service-settings" type="button">管理</button>
+            </div>
+            <div class="settings-row settings-row-action">
+              <div><div class="row-title">训练计划</div><div class="row-sub">AI 读取每日数据制定训练计划并跟踪完成情况</div></div>
+              <button type="button" class="ios-switch-btn" role="switch" aria-checked="true" aria-label="训练计划" data-plan-toggle><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
             </div>
             <div class="settings-row settings-row-action">
               <div><div class="row-title">Health Connect</div><div class="row-sub">把健康数据写入安卓 Health Connect，供其他应用读取</div></div>
@@ -800,8 +811,9 @@
   <script src="/static/vendor/leaflet.js"></script>
   <script defer src="/static/dashboard-glass.js?v=15"></script>
   <script src="/static/body-anatomy.js?v=1"></script>
-  <script src="/static/app.js?v=129"></script>
-  <script src="/static/ai-insight.js?v=5"></script>
+  <script src="/static/app.js?v=130"></script>
+  <script src="/static/ai-insight.js?v=6"></script>
+  <script src="/static/training-plan.js?v=1"></script>
   <script src="/static/health-connect.js?v=2"></script>
   <script src="/static/web-server.js?v=3"></script>
 </body>
