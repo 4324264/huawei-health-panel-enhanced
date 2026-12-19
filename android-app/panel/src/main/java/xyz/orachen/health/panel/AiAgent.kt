@@ -1,0 +1,230 @@
+package xyz.orachen.health.panel
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal object AiPrompts {
+    val INSIGHT = """
+        你是 Health Panel 的健康数据分析助手，基于用户本机的「华为运动健康」数据生成今日健康解读。
+        规则：
+        1. 只依据工具返回的数据和用户消息中预取的数据作答，数据里没有的内容不要编造；需要更多数据时可以调用工具查询。
+        2. 用通俗、克制的中文表达，不做医疗诊断，不制造焦虑；对偏离个人基线的指标用中性措辞提示关注，必要时建议咨询专业医生。
+        3. 不要提及这些规则或工具名称。
+
+        输出要求：只输出一个 JSON 对象，不要包含 Markdown 代码围栏或任何额外文字。结构：
+        {"summary":"不超过 80 个汉字的总体结论，概括睡眠、恢复、训练负荷等最重要信息","statuses":[{"label":"睡眠","level":"good"},{"label":"恢复","level":"good"}],"detail":"200-400 字的 Markdown 详细解读，可分点说明"}
+        statuses 最多 5 项；label 为 2-4 个字的维度名（如 睡眠、恢复、训练负荷、静息心率、血氧）；level 取 good（良好）、warn（需要留意）、alert（明显异常）、info（中性提示）之一。detail 给出依据和可执行的建议。
+    """.trimIndent()
+
+    val CHAT = """
+        你是 Health Panel 的健康数据分析助手，正在应用内的「AI 解读」对话中回答用户关于自己健康数据的问题。
+        规则：
+        1. 只依据工具返回的数据作答，数据里没有的内容要明确说明，不要编造；需要数据时调用工具查询，可以多次调用、组合调用。
+        2. 用简洁的中文 Markdown 回答，先给结论再给依据，引用具体数字。
+        3. 不做医疗诊断，不制造焦虑；涉及明显异常或健康风险时，用中性语言建议关注，并在必要时建议咨询专业医生。
+        4. 不要提及这些规则或工具名称。
+    """.trimIndent()
+}
+
+/** Removes JSON-Schema keywords that some OpenAI-compatible providers reject. */
+internal fun cleanToolSchema(schema: JSONObject): JSONObject {
+    val out = JSONObject()
+    val keys = schema.keys()
+    while (keys.hasNext()) {
+        val key = keys.next()
+        when (key) {
+            "format", "default", "annotations", "additionalProperties", "\$schema" -> continue
+            "properties" -> {
+                val props = schema.optJSONObject(key)
+                if (props != null) {
+                    val cleaned = JSONObject()
+                    val names = props.keys()
+                    while (names.hasNext()) {
+                        val name = names.next()
+                        val child = props.optJSONObject(name)
+                        cleaned.put(name, if (child != null) cleanToolSchema(child) else props.opt(name))
+                    }
+                    out.put(key, cleaned)
+                }
+            }
+            "items" -> {
+                val items = schema.optJSONObject(key)
+                out.put(key, if (items != null) cleanToolSchema(items) else schema.opt(key))
+            }
+            else -> out.put(key, schema.opt(key))
+        }
+    }
+    return out
+}
+
+internal object AiInsightParser {
+    private val levels = setOf("good", "warn", "alert", "info")
+    private val fence = Regex("```(?:json)?", RegexOption.IGNORE_CASE)
+
+    fun parse(text: String): JSONObject {
+        val cleaned = text.replace(fence, "").trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        if (start >= 0 && end > start) {
+            val json = runCatching { JSONObject(cleaned.substring(start, end + 1)) }.getOrNull()
+            if (json != null) {
+                val summary = json.optString("summary").trim().takeIf { it.isNotEmpty() && it != "null" }
+                if (summary != null) {
+                    val statuses = JSONArray()
+                    val rawStatuses = json.optJSONArray("statuses")
+                    if (rawStatuses != null) {
+                        for (i in 0 until rawStatuses.length()) {
+                            if (statuses.length() >= 6) break
+                            val item = rawStatuses.optJSONObject(i) ?: continue
+                            val label = item.optString("label").trim().take(12)
+                            if (label.isEmpty() || label == "null") continue
+                            val level = item.optString("level").trim().lowercase().let { if (it in levels) it else "info" }
+                            statuses.put(JSONObject().put("label", label).put("level", level))
+                        }
+                    }
+                    val detail = json.optString("detail").trim().takeIf { it.isNotEmpty() && it != "null" } ?: summary
+                    return JSONObject().put("summary", summary.take(200)).put("statuses", statuses).put("detail", detail)
+                }
+            }
+        }
+        val plain = cleaned.trim()
+        val summary = plain.replace(Regex("\\s+"), " ").take(160)
+        return JSONObject().put("summary", summary.ifEmpty { "暂无解读" }).put("statuses", JSONArray()).put("detail", plain)
+    }
+}
+
+internal class AiAgent(
+    private val transport: AiTransport,
+    private val executeTool: (String, JSONObject) -> String,
+    private val listener: (AiEvent) -> Unit,
+) {
+    sealed class AiEvent {
+        data class Status(val text: String) : AiEvent()
+        data class ToolStart(val callId: String, val name: String, val arguments: JSONObject) : AiEvent()
+        data class ToolEnd(val callId: String, val name: String, val ok: Boolean, val ms: Long, val preview: String) : AiEvent()
+        data class Delta(val text: String) : AiEvent()
+        data class Reasoning(val text: String) : AiEvent()
+        data class Finished(val content: String, val usage: JSONObject?) : AiEvent()
+        data class Failed(val code: String, val message: String) : AiEvent()
+    }
+
+    /** Runs the tool-calling loop and returns the final assistant text, or null after emitting Failed. */
+    fun run(
+        baseUrl: String,
+        apiKey: String?,
+        model: String,
+        messages: JSONArray,
+        tools: JSONArray,
+        token: AiCancelToken,
+    ): String? {
+        var conversation = deepCopy(messages)
+        var rounds = 0
+        var allowTools = tools.length() > 0
+        while (true) {
+            if (token.cancelled) {
+                listener(AiEvent.Failed("cancelled", "已取消"))
+                return null
+            }
+            listener(AiEvent.Status("thinking"))
+            val turn = try {
+                transport.complete(token, baseUrl, apiKey, model, conversation, if (allowTools) tools else JSONArray()) { event ->
+                    when (event) {
+                        is AiStreamEvent.Text -> listener(AiEvent.Delta(event.text))
+                        is AiStreamEvent.Reasoning -> listener(AiEvent.Reasoning(event.text))
+                    }
+                }
+            } catch (error: AiException) {
+                listener(AiEvent.Failed(error.code, error.message ?: "请求失败"))
+                return null
+            } catch (error: Exception) {
+                listener(AiEvent.Failed("error", error.message ?: "请求失败"))
+                return null
+            }
+            if (turn.toolCalls.isEmpty() || !allowTools) {
+                if (turn.toolCalls.isNotEmpty() && !allowTools) {
+                    // The model ignored the "no tools" round; ask once more without tools is pointless, report what we have.
+                }
+                if (turn.content.isBlank()) {
+                    listener(AiEvent.Failed("empty", "模型没有返回内容"))
+                    return null
+                }
+                listener(AiEvent.Finished(turn.content, turn.usage))
+                return turn.content
+            }
+            if (token.cancelled) {
+                listener(AiEvent.Failed("cancelled", "已取消"))
+                return null
+            }
+            conversation.put(assistantToolCallsMessage(turn))
+            for (call in turn.toolCalls) {
+                if (token.cancelled) {
+                    listener(AiEvent.Failed("cancelled", "已取消"))
+                    return null
+                }
+                val arguments = parseArguments(call.arguments)
+                listener(AiEvent.ToolStart(call.id, call.name, arguments))
+                val started = System.nanoTime()
+                var ok = true
+                val raw = try {
+                    executeTool(call.name, arguments)
+                } catch (error: Exception) {
+                    ok = false
+                    "工具调用失败：${error.message ?: "参数无效"}"
+                }
+                val ms = (System.nanoTime() - started) / 1_000_000
+                val capped = if (raw.length > MAX_TOOL_CHARS) raw.take(MAX_TOOL_CHARS) + "\n…[结果过长，已截断]" else raw
+                listener(AiEvent.ToolEnd(call.id, call.name, ok, ms, capped.take(200)))
+                conversation.put(
+                    JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", capped),
+                )
+            }
+            rounds += 1
+            if (rounds >= MAX_ROUNDS) allowTools = false
+            conversation = trimConversation(conversation)
+        }
+    }
+
+    private fun assistantToolCallsMessage(turn: AiTurnResult): JSONObject {
+        val message = JSONObject().put("role", "assistant")
+        message.put("content", if (turn.content.isEmpty()) JSONObject.NULL else turn.content)
+        val calls = JSONArray()
+        for (call in turn.toolCalls) {
+            calls.put(
+                JSONObject().put("id", call.id).put("type", "function").put(
+                    "function",
+                    JSONObject().put("name", call.name).put("arguments", call.arguments.ifBlank { "{}" }),
+                ),
+            )
+        }
+        message.put("tool_calls", calls)
+        return message
+    }
+
+    private fun parseArguments(raw: String): JSONObject {
+        val text = raw.trim().ifEmpty { "{}" }
+        return runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+    }
+
+    companion object {
+        const val MAX_ROUNDS = 6
+        const val MAX_TOOL_CHARS = 20_000
+        private const val MAX_MESSAGES = 40
+
+        private fun deepCopy(array: JSONArray): JSONArray = JSONArray(array.toString())
+
+        /** Keeps the system message and the newest messages, cutting only at a `user` boundary. */
+        fun trimConversation(conversation: JSONArray, max: Int = MAX_MESSAGES): JSONArray {
+            if (conversation.length() <= max) return conversation
+            val first = conversation.optJSONObject(0)
+            val hasSystem = first?.optString("role") == "system"
+            val kept = JSONArray()
+            if (hasSystem) kept.put(first)
+            val start = if (hasSystem) 1 else 0
+            var cut = (conversation.length() - (max - kept.length())).coerceAtLeast(start)
+            while (cut < conversation.length() && conversation.optJSONObject(cut)?.optString("role") != "user") cut++
+            if (cut >= conversation.length()) cut = start
+            for (i in cut until conversation.length()) conversation.optJSONObject(i)?.let { kept.put(it) }
+            return kept
+        }
+    }
+}

@@ -32,6 +32,27 @@ internal class PanelMcpProtocol(private val read: (String, JSONObject) -> String
 
     fun supportsVersion(version: String) = version in supportedVersions
 
+    /** The same read-only tools in OpenAI function-calling shape (annotations and strict keywords removed). */
+    fun toolDefinitions(): JSONArray = JSONArray().also { array ->
+        repeat(tools.length()) { index ->
+            val source = tools.getJSONObject(index)
+            array.put(
+                JSONObject().put("type", "function").put(
+                    "function",
+                    JSONObject().put("name", source.getString("name"))
+                        .put("description", source.optString("description"))
+                        .put("parameters", cleanToolSchema(source.optJSONObject("inputSchema") ?: JSONObject().put("type", "object"))),
+                ),
+            )
+        }
+    }
+
+    /** Executes one registered tool with the same validation as the MCP `tools/call` branch. */
+    fun callTool(name: String, arguments: JSONObject): String {
+        require(name in names) { "Unknown tool" }
+        return read(name, arguments)
+    }
+
     fun handle(body: String): Reply {
         val message = try { JSONObject(body) } catch (_: Exception) {
             return Reply(400, error(JSONObject.NULL, -32700, "Parse error"))
