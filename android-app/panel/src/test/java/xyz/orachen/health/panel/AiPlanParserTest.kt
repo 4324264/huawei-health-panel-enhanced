@@ -49,6 +49,20 @@ class AiPlanParserTest {
         assertNull(AiPlanParser.parsePlan("""{"title":"空"}""", today))
     }
 
+    @Test fun parsesEquipmentSuggestionAndFiltersUnknownIds() {
+        val parsed = AiPlanParser.parseEquipment(
+            """{"equipment":["watch","shoes","gym","shoes","spaceship"],"reason":"只有手环和跑鞋，平时户外跑步"}""",
+        )!!
+        val ids = parsed.getJSONArray("equipment")
+        assertEquals(3, ids.length())
+        assertEquals("watch", ids.getString(0))
+        assertEquals("shoes", ids.getString(1))
+        assertEquals("gym", ids.getString(2))
+        assertEquals("只有手环和跑鞋，平时户外跑步", parsed.getString("reason"))
+        assertEquals(0, AiPlanParser.parseEquipment("""{"equipment":[],"reason":"没有提到任何设备"}""")!!.getJSONArray("equipment").length())
+        assertNull(AiPlanParser.parseEquipment("not json"))
+    }
+
     @Test fun parsesReviewStatusesAndFallbacks() {
         val review = AiPlanParser.parseReview(
             """

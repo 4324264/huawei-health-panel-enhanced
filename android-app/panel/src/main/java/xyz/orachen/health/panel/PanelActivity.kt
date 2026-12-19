@@ -157,6 +157,7 @@ class PanelActivity : ComponentActivity() {
                     throw error
                 }
             },
+            { panelPython(applicationContext).callAttr("training_profile", database.path).toString() },
         ) { event ->
             runOnUiThread {
                 if (!isDestroyed && !isFinishing && ::web.isInitialized) {
@@ -572,6 +573,26 @@ class PanelActivity : ComponentActivity() {
         @JavascriptInterface
         fun planCheck(): String = runCatching { ai.planCheck() }
             .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun planSaveSettings(json: String): String = runCatching { ai.planSaveSettings(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun planAutoFill(): String = runCatching { ai.planAutoFill() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "读取失败") }.toString()
+
+        @JavascriptInterface
+        fun planAutoEquipment(json: String): String = runCatching { ai.planAutoEquipment(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun planUpdateDay(json: String): String = runCatching { ai.planUpdateDay(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun planUpdateMeta(json: String): String = runCatching { ai.planUpdateMeta(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
 
         @JavascriptInterface
         fun aiClearInsight(): String {

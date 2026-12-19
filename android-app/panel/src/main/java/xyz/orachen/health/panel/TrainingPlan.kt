@@ -20,6 +20,35 @@ internal class TrainingPlanStore(context: Context) {
 
     fun lastCheckAt(): Long = prefs.getLong("last_check_at", 0L)
     fun setLastCheckAt(at: Long) = prefs.edit().putLong("last_check_at", at).apply()
+
+    fun profile(): JSONObject = prefs.getString("profile", null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    fun saveProfile(profile: JSONObject) = prefs.edit().putString("profile", profile.toString()).apply()
+
+    fun equipment(): JSONArray = prefs.getString("equipment", null)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+    fun saveEquipment(equipment: JSONArray) = prefs.edit().putString("equipment", equipment.toString()).apply()
+
+    fun equipmentNote(): String = prefs.getString("equipment_note", "") ?: ""
+    fun saveEquipmentNote(note: String) = prefs.edit().putString("equipment_note", note).apply()
+}
+
+/** Equipment / training-condition options the user can own; used by the plan form, prompts and AI auto-ticking. */
+internal object TrainingPlanEquipment {
+    val labels: Map<String, String> = linkedMapOf(
+        "watch" to "运动手表或手环（可监测心率）",
+        "shoes" to "跑鞋",
+        "treadmill" to "跑步机",
+        "gym" to "健身房器械",
+        "dumbbell" to "哑铃或壶铃",
+        "band" to "弹力带",
+        "mat" to "瑜伽垫",
+        "bike" to "自行车或骑行台",
+        "pool" to "游泳池",
+        "rope" to "跳绳",
+        "outdoor" to "户外跑步场地",
+        "trail" to "山地或徒步路线",
+    )
+
+    fun promptList(): String = labels.entries.joinToString("，") { "${it.key}=${it.value}" }
 }
 
 /** Parses the JSON that the AI returns for training-plan generation and completion review. */
@@ -107,6 +136,23 @@ internal object AiPlanParser {
         return JSONObject().put("days", days).put("completion", completion)
             .put("status", raw.optString("status").trim().lowercase().takeIf { it in reviewStatuses } ?: "on_track")
             .put("comment", comment)
+    }
+
+    /** Parses the AI equipment suggestion: `{equipment:[ids], reason}`. Returns null when no valid JSON is found. */
+    fun parseEquipment(text: String): JSONObject? {
+        val root = extractObject(text) ?: return null
+        val raw = root.optJSONArray("equipment")
+        val picked = LinkedHashSet<String>()
+        if (raw != null) {
+            for (i in 0 until raw.length()) {
+                val id = raw.optString(i).trim().lowercase()
+                if (id in TrainingPlanEquipment.labels) picked.add(id)
+            }
+        }
+        if (raw == null && root.optString("reason").isBlank()) return null
+        val out = JSONArray()
+        for (id in picked) out.put(id)
+        return JSONObject().put("equipment", out).put("reason", root.optString("reason").trim().take(80))
     }
 
     private fun kindLabel(kind: String): String = when (kind) {
