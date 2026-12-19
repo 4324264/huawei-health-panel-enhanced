@@ -7240,3 +7240,168 @@ html.ct-animating .glass-touch-layer .glass-touch-glow::before {
   color: var(--text-3);
   line-height: 1.45;
 }
+
+/* Training plan manage / edit dialogs */
+.tp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tp-field .ios-input {
+  font-size: 14px;
+  padding: 11px 12px;
+  border-radius: 12px;
+}
+
+.tp-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-select-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--lg-border, var(--border));
+  background: var(--glass-control, var(--surface));
+  box-shadow: var(--glass-edge);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.tp-select-chip:active {
+  transform: scale(0.96);
+}
+
+.tp-select-chip.is-selected {
+  color: #fff;
+  background: var(--apple-blue);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.tp-select-chip .tp-chip-check {
+  display: none;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.tp-select-chip.is-selected .tp-chip-check {
+  display: inline;
+}
+
+.tp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tp-form-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tp-form-grid .ios-input {
+  padding: 10px 10px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+
+.tp-inline-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tp-inline-action .ios-btn-secondary {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.tp-inline-action .ios-btn-secondary[disabled] {
+  opacity: 0.45;
+}
+
+.tp-inline-action .ai-field-hint {
+  margin-top: 0;
+  flex: 1;
+  min-width: 140px;
+  line-height: 1.45;
+}
+
+.tp-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.tp-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tp-edit-date {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.tp-head-right {
+  flex-shrink: 0;
+}
+
+.tp-head-edit {
+  border: 0;
+  background: transparent;
+  color: var(--apple-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tp-day-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tp-day-side .tp-day-status {
+  margin-top: 0;
+}
+
+.tp-day-edit {
+  border: 0;
+  background: transparent;
+  color: var(--apple-blue);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Opening a detail view (or its container-transform animation) must not be shifted/clipped by an active
+   pull-to-refresh offset on .main-content: cancel the transform while a detail view is visible. */
+.app-shell.detail-active .main-content,
+.app-shell.wo-detail-active .main-content,
+html.ct-animating .main-content,
+body:has(.ct-sheet-layer) .main-content {
+  transform: none !important;
+  transition: none !important;
+}

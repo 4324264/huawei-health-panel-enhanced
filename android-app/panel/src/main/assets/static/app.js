@@ -1192,6 +1192,20 @@
         }
         settleTimer = setTimeout(resetIdle, st.error ? 1800 : 1200);
       },
+      // Called when navigating into a detail view: drop the pull offset immediately (the sync itself keeps running).
+      cancelForNavigation() {
+        if (phase === "idle" && !mainContent.style.transform) return;
+        clearTimers();
+        phase = "idle";
+        ready = false;
+        indicator.classList.remove("is-dragging", "is-visible", "is-ready", "is-syncing", "is-done", "is-error");
+        indicator.style.opacity = "";
+        indicator.style.transform = "";
+        setRingProgress(0);
+        label.textContent = "继续下拉增量刷新";
+        mainContent.classList.remove("ptr-spring-back");
+        mainContent.style.transform = "";
+      },
     };
   }
 
@@ -2116,6 +2130,8 @@
 
   function pushHealthView(view, options = {}) {
     if (restoringNavigation) return;
+    // Opening a detail view from the summary must not inherit an active pull-to-refresh offset on <main>.
+    window.__panelPtr?.cancelForNavigation?.();
     const previous = { ...navigationRoute, scrollY: window.scrollY, filter: currentSportFilter };
     if (detailState) previous.metricOptions = { ...detailState };
     if (proInsightsOpen) previous.insightsTab = proInsightsTab;

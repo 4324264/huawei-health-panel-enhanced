@@ -45,7 +45,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="/icon.png?v=1">
   <link rel="stylesheet" href="/static/dashboard-glass.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=115">
+  <link rel="stylesheet" href="/static/style.css?v=117">
   <link rel="stylesheet" href="/static/ai-insight.css?v=4">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
 </head>
@@ -483,7 +483,7 @@
             </div>
             <div class="settings-row settings-row-action">
               <div><div class="row-title">训练计划</div><div class="row-sub">AI 读取每日数据制定训练计划并跟踪完成情况</div></div>
-              <button type="button" class="ios-switch-btn" role="switch" aria-checked="true" aria-label="训练计划" data-plan-toggle><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
+              <button class="liquid-pill pill-action-btn" id="training-plan-settings" type="button">管理</button>
             </div>
             <div class="settings-row settings-row-action">
               <div><div class="row-title">Health Connect</div><div class="row-sub">把健康数据写入安卓 Health Connect，供其他应用读取</div></div>
@@ -596,6 +596,42 @@
             <button type="button" class="glass-modal-close-btn" id="web-close">完成</button>
           </div>
           <div class="ai-modal-scroll" id="web-content"></div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
+
+      <!-- 训练计划：管理（开关 / 个人信息 / 设备条件） -->
+      <dialog id="tp-manage-dialog" class="glass-modal-dialog ai-modal-dialog tp-modal-dialog" aria-labelledby="tp-manage-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header">
+            <h2 id="tp-manage-title" class="glass-modal-title">训练计划</h2>
+            <button type="button" class="glass-modal-close-btn" id="tp-manage-close">完成</button>
+          </div>
+          <div class="ai-modal-scroll" id="tp-manage-content"></div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
+
+      <!-- 训练计划：编辑某天安排 -->
+      <dialog id="tp-day-dialog" class="glass-modal-dialog ai-modal-dialog tp-modal-dialog" aria-labelledby="tp-day-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header">
+            <h2 id="tp-day-title" class="glass-modal-title">编辑训练安排</h2>
+            <button type="button" class="glass-modal-close-btn" id="tp-day-close">完成</button>
+          </div>
+          <div class="ai-modal-scroll" id="tp-day-content"></div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
+
+      <!-- 训练计划：编辑计划信息 -->
+      <dialog id="tp-meta-dialog" class="glass-modal-dialog ai-modal-dialog tp-modal-dialog" aria-labelledby="tp-meta-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header">
+            <h2 id="tp-meta-title" class="glass-modal-title">编辑计划信息</h2>
+            <button type="button" class="glass-modal-close-btn" id="tp-meta-close">完成</button>
+          </div>
+          <div class="ai-modal-scroll" id="tp-meta-content"></div>
         </div>
       </dialog>
       <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
@@ -813,7 +849,7 @@
   <script src="/static/body-anatomy.js?v=1"></script>
   <script src="/static/app.js?v=130"></script>
   <script src="/static/ai-insight.js?v=6"></script>
-  <script src="/static/training-plan.js?v=1"></script>
+  <script src="/static/training-plan.js?v=2"></script>
   <script src="/static/health-connect.js?v=2"></script>
   <script src="/static/web-server.js?v=3"></script>
 </body>

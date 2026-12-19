@@ -17,9 +17,17 @@ internal class AiController(
     private val transport: AiTransport,
     private val toolExecutor: (String, JSONObject) -> String,
     private val emit: (JSONObject) -> Unit,
+    private val profileReader: () -> String = { "{\"ok\":false}" },
 ) {
     constructor(context: Context, toolExecutor: (String, JSONObject) -> String, emit: (JSONObject) -> Unit) :
         this(AiProviderStore(context), TrainingPlanStore(context), HttpAiTransport(), toolExecutor, emit)
+
+    constructor(
+        context: Context,
+        toolExecutor: (String, JSONObject) -> String,
+        profileReader: () -> String,
+        emit: (JSONObject) -> Unit,
+    ) : this(AiProviderStore(context), TrainingPlanStore(context), HttpAiTransport(), toolExecutor, emit, profileReader)
 
     private val protocol = PanelMcpProtocol { name, arguments -> toolExecutor(name, arguments) }
     private val tools: JSONArray = protocol.toolDefinitions()
@@ -250,10 +258,135 @@ internal class AiController(
         .put("plan", planStore.plan() ?: JSONObject.NULL)
         .put("consent", store.consent())
         .put("hasProvider", store.active() != null)
+        .put("profile", planStore.profile())
+        .put("equipment", planStore.equipment())
+        .put("equipmentNote", planStore.equipmentNote())
 
     fun planSetEnabled(value: Boolean): JSONObject {
         planStore.setEnabled(value)
         return planState()
+    }
+
+    fun planAutoFill(): JSONObject = runCatching {
+        val parsed = JSONObject(profileReader())
+        if (!parsed.optBoolean("ok", false)) JSONObject().put("ok", false).put("error", "暂时无法读取本机身体数据")
+        else parsed.put("ok", true)
+    }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "读取失败") }
+
+    fun planSaveSettings(input: JSONObject): JSONObject {
+        if (input.has("enabled")) planStore.setEnabled(input.optBoolean("enabled", planStore.enabled()))
+        if (input.has("profile")) {
+            val src = input.optJSONObject("profile") ?: JSONObject()
+            val clean = JSONObject()
+            val gender = src.optString("gender").trim().lowercase()
+            if (gender in setOf("male", "female", "other")) clean.put("gender", gender)
+            val age = src.optInt("age", 0)
+            if (age in 10..100) clean.put("age", age)
+            val height = src.optDouble("height_cm", Double.NaN)
+            if (!height.isNaN() && height in 100.0..250.0) clean.put("height_cm", height)
+            val weight = src.optDouble("weight_kg", Double.NaN)
+            if (!weight.isNaN() && weight in 25.0..300.0) clean.put("weight_kg", weight)
+            val level = src.optString("level").trim().lowercase()
+            if (level in setOf("beginner", "intermediate", "advanced")) clean.put("level", level)
+            val goal = src.optString("goal").trim().take(120)
+            if (goal.isNotEmpty()) clean.put("goal", goal)
+            val limits = src.optString("limits").trim().take(160)
+            if (limits.isNotEmpty()) clean.put("limits", limits)
+            planStore.saveProfile(clean)
+        }
+        if (input.has("equipment")) {
+            val raw = input.optJSONArray("equipment") ?: JSONArray()
+            val picked = LinkedHashSet<String>()
+            for (i in 0 until raw.length()) {
+                val id = raw.optString(i).trim().lowercase()
+                if (id in TrainingPlanEquipment.labels) picked.add(id)
+            }
+            val clean = JSONArray()
+            for (id in picked) clean.put(id)
+            planStore.saveEquipment(clean)
+        }
+        if (input.has("equipmentNote")) planStore.saveEquipmentNote(input.optString("equipmentNote").trim().take(300))
+        return planState()
+    }
+
+    fun planAutoEquipment(input: JSONObject): JSONObject {
+        if (!planStore.enabled()) return JSONObject().put("ok", false).put("error", "disabled")
+        if (!store.consent()) return JSONObject().put("ok", false).put("error", "consent")
+        val provider = store.active() ?: return JSONObject().put("ok", false).put("error", "provider")
+        val note = input.optString("note").trim().ifEmpty { planStore.equipmentNote() }.take(300)
+        val key = store.keyFor(provider.id)
+        val requestId = launch()
+        planRequest = requestId
+        agentExecutor.execute {
+            emitSafely(JSONObject().put("type", "plan_started").put("requestId", requestId).put("action", "equipment"))
+            try {
+                val result = runPlanEquipment(requestId, provider, key, note)
+                if (result != null) {
+                    emitSafely(
+                        JSONObject().put("type", "plan_equipment_done").put("requestId", requestId)
+                            .put("equipment", result.optJSONArray("equipment") ?: JSONArray())
+                            .put("reason", result.optString("reason")).put("message", result.optString("reason")),
+                    )
+                } else {
+                    emitSafely(JSONObject().put("type", "plan_error").put("requestId", requestId).put("message", "AI 没有返回有效的设备判断，请重试"))
+                }
+            } catch (error: Exception) {
+                emitSafely(JSONObject().put("type", "plan_error").put("requestId", requestId).put("message", error.message ?: "AI 自动勾选失败"))
+            } finally {
+                finish(requestId)
+            }
+        }
+        return JSONObject().put("ok", true).put("requestId", requestId)
+    }
+
+    fun planUpdateDay(input: JSONObject): JSONObject {
+        val plan = planStore.plan() ?: return JSONObject().put("ok", false).put("error", "noplan")
+        val date = input.optString("date").trim()
+        val merged = JSONObject(plan.toString())
+        val days = merged.optJSONArray("days") ?: JSONArray()
+        var matched = false
+        for (i in 0 until days.length()) {
+            val day = days.optJSONObject(i) ?: continue
+            if (day.optString("date") != date) continue
+            if (input.has("kind")) {
+                val kind = input.optString("kind").trim().lowercase()
+                if (kind in setOf("run", "strength", "cross", "walk", "rest", "other")) day.put("kind", kind)
+            }
+            if (input.has("title")) day.put("title", input.optString("title").trim().take(40).ifEmpty { "训练" })
+            if (input.has("detail")) day.put("detail", input.optString("detail").trim().take(240))
+            if (input.has("status")) {
+                val status = input.optString("status").trim().lowercase()
+                if (status in setOf("pending", "done", "partial", "missed")) day.put("status", status)
+            }
+            if (input.has("actual")) day.put("actual", input.optString("actual").trim().take(120))
+            if (input.has("note")) day.put("note", input.optString("note").trim().take(160))
+            if (input.has("target")) {
+                val src = input.optJSONObject("target")
+                val clean = JSONObject()
+                val duration = src?.optDouble("min_duration_min", Double.NaN) ?: Double.NaN
+                if (!duration.isNaN() && duration > 0.0 && duration < 1440.0) clean.put("min_duration_min", duration)
+                val distance = src?.optDouble("min_distance_km", Double.NaN) ?: Double.NaN
+                if (!distance.isNaN() && distance > 0.0 && distance < 500.0) clean.put("min_distance_km", distance)
+                if (clean.length() > 0) day.put("target", clean) else day.remove("target")
+            }
+            matched = true
+            break
+        }
+        if (!matched) return JSONObject().put("ok", false).put("error", "没有找到这一天的安排")
+        merged.put("updatedAt", System.currentTimeMillis())
+        planStore.savePlan(merged)
+        return JSONObject().put("ok", true).put("plan", merged)
+    }
+
+    fun planUpdateMeta(input: JSONObject): JSONObject {
+        val plan = planStore.plan() ?: return JSONObject().put("ok", false).put("error", "noplan")
+        val merged = JSONObject(plan.toString())
+        if (input.has("title")) merged.put("title", input.optString("title").trim().take(24).ifEmpty { "训练计划" })
+        if (input.has("goal")) merged.put("goal", input.optString("goal").trim().take(80))
+        if (input.has("summary")) merged.put("summary", input.optString("summary").trim().take(200))
+        merged.put("updatedAt", System.currentTimeMillis())
+        planStore.savePlan(merged)
+        return JSONObject().put("ok", true).put("plan", merged)
     }
 
     fun planGenerate(input: JSONObject): JSONObject {
@@ -363,6 +496,7 @@ internal class AiController(
         val prompt = StringBuilder()
             .append("今天是 ").append(today).append("。下面是从本机健康数据库预取的近期数据（JSON），需要更多细节时可以调用工具查询。\n\n")
             .append(context)
+            .append(profileContext())
         if (previous != null) {
             prompt.append("## 当前训练计划（JSON，可在此基础上按用户要求调整）\n").append(previous).append("\n\n")
         }
@@ -399,6 +533,66 @@ internal class AiController(
         val content = runAgent(requestId, provider, key, messages, token)
         if (content.isNullOrBlank()) return null
         return AiPlanParser.parseReview(content)
+    }
+
+    private fun formatNumber(value: Double): String =
+        if (value == Math.floor(value)) value.toInt().toString() else String.format(java.util.Locale.US, "%.1f", value)
+
+    private fun profileContext(): String {
+        val profile = planStore.profile()
+        val equipment = planStore.equipment()
+        val note = planStore.equipmentNote().trim()
+        val lines = ArrayList<String>()
+        when (profile.optString("gender")) {
+            "male" -> lines.add("性别：男")
+            "female" -> lines.add("性别：女")
+            "other" -> lines.add("性别：其他")
+        }
+        val age = profile.optInt("age", 0)
+        if (age in 10..100) lines.add("年龄：$age 岁")
+        val height = profile.optDouble("height_cm", Double.NaN)
+        if (!height.isNaN()) lines.add("身高：${formatNumber(height)} cm")
+        val weight = profile.optDouble("weight_kg", Double.NaN)
+        if (!weight.isNaN()) lines.add("体重：${formatNumber(weight)} kg")
+        when (profile.optString("level")) {
+            "beginner" -> lines.add("训练水平：新手")
+            "intermediate" -> lines.add("训练水平：有规律训练")
+            "advanced" -> lines.add("训练水平：进阶")
+        }
+        val goal = profile.optString("goal").trim()
+        if (goal.isNotEmpty()) lines.add("训练目标：$goal")
+        val limits = profile.optString("limits").trim()
+        if (limits.isNotEmpty()) lines.add("伤病或限制：$limits")
+        val names = ArrayList<String>()
+        for (i in 0 until equipment.length()) TrainingPlanEquipment.labels[equipment.optString(i)]?.let { names.add(it) }
+        if (names.isNotEmpty()) lines.add("拥有的设备与场地：" + names.joinToString("、"))
+        if (note.isNotEmpty()) lines.add("用户对设备或训练条件的补充描述：$note")
+        val hasEquipment = names.isNotEmpty() || note.isNotEmpty()
+        return buildString {
+            append("## 用户资料与训练条件\n")
+            if (lines.isEmpty()) append("（用户未填写个人信息）\n") else for (line in lines) append("- ").append(line).append("\n")
+            if (hasEquipment) {
+                append("请严格遵守上面的设备与场地条件：没有相应器械或场地就不要安排该项训练（如没有健身房器械或哑铃不要安排器械力量训练，没有泳池不要安排游泳；只有手环和跑鞋时以跑步、步行和徒手训练为主）。\n")
+            }
+            append("\n")
+        }
+    }
+
+    private fun runPlanEquipment(requestId: String, provider: AiProvider, key: String?, note: String): JSONObject? {
+        val token = currentToken ?: return null
+        val context = prefetchContext(
+            listOf("get_health_overview" to JSONObject().put("days", 30), "list_workouts" to JSONObject().put("limit", 20)),
+        )
+        val noteText = if (note.isEmpty()) "（用户没有填写补充描述，请仅根据资料与训练记录保守判断）" else note
+        val prompt = "今天是 ${LocalDate.now()}。请根据用户的描述、用户资料与近期健康 / 训练数据，判断用户目前具备哪些训练设备与条件。\n\n" +
+            profileContext() + "## 用户的描述\n$noteText\n\n## 近期数据（JSON）\n$context\n" +
+            "请只勾选有把握的设备 / 条件，并严格按约定的 JSON 结构输出。"
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", AiPrompts.PLAN_EQUIPMENT))
+            .put(JSONObject().put("role", "user").put("content", prompt))
+        val content = runAgent(requestId, provider, key, messages, token)
+        if (content.isNullOrBlank()) return null
+        return AiPlanParser.parseEquipment(content)
     }
 
     private fun mergePlanReview(plan: JSONObject, review: JSONObject, provider: AiProvider): JSONObject {
