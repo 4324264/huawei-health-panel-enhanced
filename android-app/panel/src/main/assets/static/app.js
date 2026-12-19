@@ -606,7 +606,9 @@
         cy = rect.top + rect.height / 2;
       }
     }
-    const radius = Math.ceil(Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)));
+    // Radius reaches the farthest screen corner (plus a small margin) so the reveal covers the whole
+    // viewport on every screen size, while the steady easing keeps the motion running for the full second.
+    const radius = Math.ceil(Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)) * 1.02 + 16);
     root.style.setProperty("--theme-reveal-x", `${Math.round(cx)}px`);
     root.style.setProperty("--theme-reveal-y", `${Math.round(cy)}px`);
     root.style.setProperty("--theme-reveal-r", `${radius}px`);

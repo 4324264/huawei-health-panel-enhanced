@@ -6,7 +6,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Android-API%2031%2B%20(arm64--v8a)-3DDC84.svg" alt="Android" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Root-Required-red.svg" alt="Root Required" /></a>
-    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.5.3-orange.svg" alt="Version v1.5.3" /></a>
+    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.5.4-orange.svg" alt="Version v1.5.4" /></a>
   </p>
 </div>
 
@@ -89,7 +89,7 @@
 
 ### 7. 配套独立解密工具与工程模块
 - [`decrypt_db.py`](decrypt_db.py)：独立 Python CLI 工具，支持通过 OpenSSL `libcrypto`（`ctypes`）离线解密华为运动健康 `hihealth_003.db`（SQLCipher 4：`PBKDF2-HMAC-SHA512`、`page_size=4096`、`reserve=80`），并可选 `--recover-key` 与 `--verify-all-hmac`。
-- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.5.3`（`versionCode = 72`）。
+- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.5.4`（`versionCode = 73`）。
 - [`android-app/offline`](android-app/offline)：轻量原生离线壳模块（Jetpack Compose + COUI-Kit + C 原生密钥恢复助推器）。
 - [`android-app/app`](android-app/app)：早期示例容器模块（已脱敏，域名与路径均为示例占位）。
 
@@ -142,7 +142,7 @@
 ## 快速开始
 
 ### 方式一：直接安装 Release APK（推荐）
-> 说明：本仓库当前版本为 `v1.5.3`（`versionCode = 72`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
+> 说明：本仓库当前版本为 `v1.5.4`（`versionCode = 73`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
 
 1. 下载 [Health Panel v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
 2. 在手机安装后打开 **Health Panel**：
@@ -253,6 +253,10 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ---
 
 ## 更新日志
+
+### `v1.5.4`（`versionCode = 73`）
+
+- **主题切换动画适配不同屏幕尺寸**：改用接近匀速的对称缓动 `cubic-bezier(0.45, 0.05, 0.55, 0.95)`（此前缓出曲线前快后慢，大屏上约一半时间就铺满，看起来像提前结束），并按当前视口计算可达最远屏幕角的揭示半径（对角线距离 ×1.02 + 16px 余量），使任何屏幕尺寸（手机竖屏、桌面宽屏等）下动画都持续完整的 1 秒并在结束时恰好覆盖整个屏幕。预览验证：在 412×915 手机与 1366×860 桌面视口下，500ms 时新旧主题约各占一半，920ms 时接近铺满，1 秒结束。
 
 ### `v1.5.3`（`versionCode = 72`）
 
