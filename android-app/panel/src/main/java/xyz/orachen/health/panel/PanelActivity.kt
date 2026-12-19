@@ -37,6 +37,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.health.connect.client.PermissionController
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -66,6 +67,13 @@ class PanelActivity : ComponentActivity() {
     private var inProgress = false
     private var progressDialog: AlertDialog? = null
     private lateinit var backCallback: OnBackPressedCallback
+    private lateinit var ai: AiController
+    private lateinit var hc: HealthConnectController
+    private var lastSyncRevision = -1
+
+    private val hcPermissionLauncher = registerForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { _ -> if (::hc.isInitialized) hc.onPermissionsResult() }
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) inspectSource(uri)
@@ -139,6 +147,39 @@ class PanelActivity : ComponentActivity() {
         }
         applySystemBarAppearance(isDarkUi)
         database = File(noBackupFilesDir, "panel.sqlite")
+        ai = AiController(
+            applicationContext,
+            { name, arguments ->
+                try {
+                    panelPython(applicationContext).callAttr("mcp_read", database.path, name, arguments.toString()).toString()
+                } catch (error: Exception) {
+                    android.util.Log.w("AiTools", "tool $name failed with $arguments", error)
+                    throw error
+                }
+            },
+            { panelPython(applicationContext).callAttr("training_profile", database.path).toString() },
+        ) { event ->
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && ::web.isInitialized) {
+                    web.evaluateJavascript("window.__onAiEvent && window.__onAiEvent($event)", null)
+                }
+            }
+        }
+        hc = HealthConnectController(
+            applicationContext,
+            { sinceMs -> panelPython(applicationContext).callAttr("health_connect_export", database.path, sinceMs).toString() },
+            { permissions ->
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) runCatching { hcPermissionLauncher.launch(permissions) }
+                }
+            },
+        ) { event ->
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && ::web.isInitialized) {
+                    web.evaluateJavascript("window.__onHcEvent && window.__onHcEvent($event)", null)
+                }
+            }
+        }
         pendingExport = savedInstanceState?.getString("pendingGpx")
         pendingEcgExportFile = savedInstanceState?.getString("pendingEcgExportFile")
         ecgPickerLaunched = pendingEcgExportFile != null
@@ -178,7 +219,14 @@ class PanelActivity : ComponentActivity() {
         super.onStart()
         PanelSyncManager.setListener(applicationContext) { state ->
             runOnUiThread {
-                if (!isDestroyed && !isFinishing) pushSyncStateToWeb(state)
+                if (!isDestroyed && !isFinishing) {
+                    pushSyncStateToWeb(state)
+                    val dataChanged = lastSyncRevision >= 0 && state.revision > lastSyncRevision && !state.busy
+                    lastSyncRevision = state.revision
+                    if (dataChanged && ::ai.isInitialized) ai.maybeAutoUpdate(dataChanged = true)
+                    if (dataChanged && ::ai.isInitialized) ai.maybeAutoPlanCheck(dataChanged = true)
+                    if (dataChanged && ::hc.isInitialized) hc.maybeAutoWrite()
+                }
             }
         }
         PanelSyncManager.onAppStart(applicationContext)
@@ -198,6 +246,8 @@ class PanelActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::ai.isInitialized) ai.shutdown()
+        if (::hc.isInitialized) hc.shutdown()
         progressDialog?.dismiss()
         if (::web.isInitialized) {
             web.removeJavascriptInterface("__panelNative")
@@ -387,6 +437,37 @@ class PanelActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun webState(): String {
+            val config = PanelWebSettings.config(applicationContext)
+            val status = PanelWebService.status
+            val active = status == PanelWebService.Status.RUNNING || status == PanelWebService.Status.STARTING
+            return JSONObject().put("port", config.port).put("lan", config.lan)
+                .put("active", active)
+                .put("status", status.name.lowercase())
+                .put("status_label", status.label)
+                .put("url", config.loopbackUrl())
+                .put("lan_url", config.lanUrl() ?: JSONObject.NULL)
+                .put("lan_ip", PanelWebSettings.Config.lanIp() ?: JSONObject.NULL)
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun webAction(action: String) = runOnUiThread {
+            if (!isDestroyed && !isFinishing) performWebAction(action)
+        }
+
+        @JavascriptInterface
+        fun saveWebConfig(port: Int, lan: Boolean) = runOnUiThread {
+            if (isDestroyed || isFinishing || port !in 1024..65535) return@runOnUiThread
+            if (PanelWebService.status in setOf(PanelWebService.Status.RUNNING, PanelWebService.Status.STARTING)) {
+                notifyUser("请先停止网页服务")
+            } else {
+                PanelWebSettings.save(this@PanelActivity, PanelWebSettings.Config(port, lan))
+                notifyUser("网页服务设置已保存")
+            }
+        }
+
+        @JavascriptInterface
         fun vibrate(durationMs: Int) {
             val ms = durationMs.coerceIn(4, 30).toLong()
             val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -427,6 +508,134 @@ class PanelActivity : ComponentActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun aiState(): String = ai.state().toString()
+
+        @JavascriptInterface
+        fun aiSaveProvider(json: String): String = runCatching { ai.saveProvider(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun aiDeleteProvider(id: String): String = runCatching {
+            ai.deleteProvider(id)
+            JSONObject().put("ok", true)
+        }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "删除失败") }.toString()
+
+        @JavascriptInterface
+        fun aiSetActive(id: String): String = runCatching {
+            ai.setActive(id)
+            JSONObject().put("ok", true)
+        }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "设置失败") }.toString()
+
+        @JavascriptInterface
+        fun aiSetConsent(value: Boolean): String {
+            ai.setConsent(value)
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiSetAutoUpdate(value: Boolean): String {
+            ai.setAutoUpdate(value)
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiClearTranscript(): String {
+            ai.clearTranscript()
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiEnsureSession(): String = runCatching { ai.ensureTodaySession() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法开始新对话") }.toString()
+
+        @JavascriptInterface
+        fun aiNewSession(): String = runCatching { ai.newSession() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法开启新对话") }.toString()
+
+        @JavascriptInterface
+        fun aiSelectSession(id: String): String = runCatching { ai.selectSession(id) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法打开对话") }.toString()
+
+        @JavascriptInterface
+        fun planState(): String = runCatching { ai.planState() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法读取训练计划") }.toString()
+
+        @JavascriptInterface
+        fun planSetEnabled(enabled: Boolean): String = runCatching { ai.planSetEnabled(enabled) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun planGenerate(json: String): String = runCatching { ai.planGenerate(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun planCheck(): String = runCatching { ai.planCheck() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun planSaveSettings(json: String): String = runCatching { ai.planSaveSettings(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun planAutoFill(): String = runCatching { ai.planAutoFill() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "读取失败") }.toString()
+
+        @JavascriptInterface
+        fun planAutoEquipment(json: String): String = runCatching { ai.planAutoEquipment(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun planUpdateDay(json: String): String = runCatching { ai.planUpdateDay(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun planUpdateMeta(json: String): String = runCatching { ai.planUpdateMeta(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun aiClearInsight(): String {
+            ai.clearInsight()
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiTest(id: String): String = runCatching { ai.testProvider(id) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "测试失败") }.toString()
+
+        @JavascriptInterface
+        fun aiListModels(id: String): String = runCatching { ai.listModels(id) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "获取失败") }.toString()
+
+        @JavascriptInterface
+        fun aiFetchModels(json: String): String = runCatching { ai.fetchModels(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "获取失败") }.toString()
+
+        @JavascriptInterface
+        fun aiStart(json: String): String = runCatching { ai.start(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun aiCancel(): String {
+            ai.cancel()
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun hcState(): String = hc.state().toString()
+
+        @JavascriptInterface
+        fun hcSaveConfig(json: String): String = runCatching { hc.saveConfig(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun hcRequestPermissions(): String = runCatching { hc.requestPermissions() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法请求权限") }.toString()
+
+        @JavascriptInterface
+        fun hcWrite(mode: String): String = runCatching { hc.write(mode) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "写入失败") }.toString()
     }
 
     private fun handleLocalApi(path: String, uri: Uri): WebResourceResponse {
@@ -600,6 +809,23 @@ class PanelActivity : ComponentActivity() {
                     copySensitive(this, "SQLCipher 密钥", key)
                     notifyUser("密钥已复制")
                 }
+            }
+        }
+    }
+
+    private fun performWebAction(action: String) {
+        val service = Intent(this, PanelWebService::class.java)
+        when (action) {
+            "start" -> runCatching { startForegroundService(service) }
+                .onSuccess {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 18766)
+                }
+                .onFailure { notifyUser("无法启动网页服务") }
+            "stop" -> {
+                stopService(service)
+                notifyUser("正在停止网页服务")
             }
         }
     }

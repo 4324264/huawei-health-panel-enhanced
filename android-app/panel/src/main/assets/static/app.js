@@ -509,9 +509,43 @@
     fetch(`/api/v1/local/haptic?kind=${encodeURIComponent(kind)}`, { method: "POST" }).catch(() => {});
   }
 
+  // -----------------------------------------------------------------------
+  // Liquid Glass surfaces (reuses the bundled dashboard-glass stylesheet)
+  // -----------------------------------------------------------------------
+
+  const libraryGlassHosts = [];
+
+  function mountGlassSurface(el, { size = "small", radius = 24 } = {}) {
+    if (!(el instanceof Element) || el.querySelector(":scope > .glass-component-mount")) return;
+    el.classList.add("has-library-glass");
+    if (getComputedStyle(el).position === "static") el.style.position = "relative";
+    const metrics = size === "large" ? { blur: 26, saturation: 1.3 } : { blur: 9, saturation: 1.15 };
+    const theme = getTheme();
+    const radiusCss = radius === "pill" ? "9999px" : `${Number(radius) || 24}px`;
+    const mount = document.createElement("div");
+    mount.className = "glass-component-mount";
+    mount.setAttribute("aria-hidden", "true");
+    mount.innerHTML = `<div class="lg-root lg-surface dashboard-glass-surface" data-lg-theme="${theme}" data-material="regular" data-backdrop-tone="${theme}" data-density="comfortable" data-renderer="css" data-glass-size="${size}" data-reduced-motion="false" data-transparency="normal" style="--lg-radius:${radiusCss};--lg-blur:${metrics.blur}px;--lg-backdrop:blur(${metrics.blur}px) saturate(${metrics.saturation}) contrast(var(--lg-glass-contrast,1))"><span class="lg-decoration" aria-hidden="true"><span class="lg-backdrop"></span><span class="lg-tint"></span><span class="lg-rim"></span><span class="lg-glow"></span></span></div>`;
+    el.prepend(mount);
+    if (!libraryGlassHosts.includes(el)) libraryGlassHosts.push(el);
+  }
+
+  function syncLibraryGlassTheme(theme) {
+    for (const host of libraryGlassHosts) {
+      const surface = host.querySelector(":scope > .glass-component-mount > .dashboard-glass-surface");
+      if (!surface) continue;
+      surface.setAttribute("data-lg-theme", theme);
+      surface.setAttribute("data-backdrop-tone", theme);
+    }
+  }
+
+  window.__mountGlassSurface = mountGlassSurface;
+  document.querySelectorAll(".glass-modal-surface").forEach((surface) => mountGlassSurface(surface, { size: "large", radius: 28 }));
+
   function applyTheme(mode) {
     const theme = mode === "dark" ? "dark" : "light";
     document.documentElement.dataset.theme = theme;
+    syncLibraryGlassTheme(theme);
     try {
       localStorage.setItem("hwh_theme", theme);
     } catch (_) {}
@@ -537,6 +571,7 @@
     if (proInsightsOpen && proInsightsCache && !proInsightsCache.empty) {
       renderProInsightsView(proInsightsCache);
     }
+    if (aiInsightOpen) window.__renderAiView?.();
     if (workoutDetailCache) {
       applyMapTiles();
       renderWorkoutDetailCards(workoutDetailCache, true);
@@ -544,17 +579,310 @@
     scheduleHiddenDomPrewarm();
   }
 
-  function toggleTheme() {
-    applyTheme(getTheme() === "dark" ? "light" : "dark");
+  // ---- Theme switch motion (chosen by long-pressing a theme icon) --------------------------------
+  const THEME_MOTION_KEY = "hwh_theme_motion";
+  const THEME_DURATIONS = [0, 500, 800, 1000, 1500, 2000];
+  const THEME_STYLE_OPTIONS = [
+    { id: "circle", name: "圆形扩散", meta: "从按下的主题按钮位置向外扩散展开" },
+    { id: "fade", name: "柔和淡入", meta: "新旧外观整页交叉淡化" },
+    { id: "wipe", name: "自上而下", meta: "新外观从屏幕顶部向下擦除展开" },
+    { id: "zoom", name: "缩放淡入", meta: "新外观轻微放大并淡入" },
+  ];
+  const THEME_STYLE_ICONS = {
+    circle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/></svg>',
+    fade: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg>',
+    wipe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><path d="M4.5 9.5h15" opacity=".45"/><path d="M12 12.2v5"/><path d="M9.4 15l2.6 2.6 2.6-2.6"/></svg>',
+    zoom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.5V4.5h5"/><path d="M19.5 9.5V4.5h-5"/><path d="M4.5 14.5v5h5"/><path d="M19.5 14.5v5h-5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2" fill="currentColor" stroke="none"/></svg>',
+  };
+
+  function validThemeDuration(value) {
+    const n = Number(value);
+    return THEME_DURATIONS.includes(n) ? n : 1000;
   }
 
-  [$("sidebar-theme-btn"), $("mobile-theme-btn"), $("detail-theme-btn"), $("all-health-theme-btn"), $("pro-insights-theme-btn")].forEach((btn) => {
-    if (btn) btn.addEventListener("click", toggleTheme);
+  function validThemeStyle(value) {
+    return THEME_STYLE_OPTIONS.some((item) => item.id === value) ? value : "circle";
+  }
+
+  function readThemeMotion() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(THEME_MOTION_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return { duration: validThemeDuration(raw.duration), style: validThemeStyle(raw.style) };
+      }
+    } catch (_) {}
+    return { duration: 1000, style: "circle" };
+  }
+
+  let themeMotionDraft = readThemeMotion();
+
+  function saveThemeMotion(motion) {
+    themeMotionDraft = {
+      duration: validThemeDuration(motion && motion.duration),
+      style: validThemeStyle(motion && motion.style),
+    };
+    try {
+      localStorage.setItem(THEME_MOTION_KEY, JSON.stringify(themeMotionDraft));
+    } catch (_) {}
+    return themeMotionDraft;
+  }
+
+  let themeSwitchBusyUntil = 0;
+  let themeSwitchTimer = 0;
+
+  /**
+   * Switches the light / dark appearance using the motion style & duration chosen in the long-press
+   * theme motion dialog. The whole page (charts, glass surfaces, cards, background) transitions as
+   * one coordinated View Transition; the backdrop is applied instantly.
+   */
+  function switchTheme(mode, originEl = null) {
+    const theme = mode === "dark" ? "dark" : "light";
+    if (theme === getTheme()) return;
+    const root = document.documentElement;
+    const motion = themeMotionDraft;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const viewBusy = root.classList.contains("ct-animating") || Boolean(document.querySelector(".ct-sheet-layer"));
+    if (
+      !motion.duration ||
+      typeof document.startViewTransition !== "function" ||
+      reduced ||
+      viewBusy ||
+      performance.now() < themeSwitchBusyUntil
+    ) {
+      applyTheme(theme);
+      return;
+    }
+    let cx = window.innerWidth - 42;
+    let cy = 44;
+    if (originEl && typeof originEl.getBoundingClientRect === "function") {
+      const rect = originEl.getBoundingClientRect();
+      if (rect.width || rect.height) {
+        cx = rect.left + rect.width / 2;
+        cy = rect.top + rect.height / 2;
+      }
+    }
+    // Radius reaches the farthest screen corner (plus a small margin) so the circular reveal covers the
+    // whole viewport on every screen size while the motion runs for the full chosen duration.
+    const radius = Math.ceil(Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)) * 1.02 + 16);
+    root.style.setProperty("--theme-reveal-x", `${Math.round(cx)}px`);
+    root.style.setProperty("--theme-reveal-y", `${Math.round(cy)}px`);
+    root.style.setProperty("--theme-reveal-r", `${radius}px`);
+    root.style.setProperty("--theme-anim-duration", `${motion.duration}ms`);
+    root.dataset.themeReveal = motion.style;
+    root.classList.add("theme-switching");
+    themeSwitchBusyUntil = performance.now() + motion.duration + 60;
+    const cleanup = () => {
+      root.classList.remove("theme-switching");
+      root.removeAttribute("data-theme-reveal");
+      root.style.removeProperty("--theme-reveal-x");
+      root.style.removeProperty("--theme-reveal-y");
+      root.style.removeProperty("--theme-reveal-r");
+      root.style.removeProperty("--theme-anim-duration");
+    };
+    clearTimeout(themeSwitchTimer);
+    const transition = document.startViewTransition(() => applyTheme(theme));
+    if (transition && transition.finished && typeof transition.finished.finally === "function") {
+      transition.finished.finally(cleanup);
+    }
+    transition?.updateCallbackDone?.catch?.(() => {});
+    themeSwitchTimer = setTimeout(() => {
+      if (performance.now() >= themeSwitchBusyUntil) cleanup();
+    }, motion.duration + 650);
+  }
+
+  function toggleTheme(originEl = null) {
+    switchTheme(getTheme() === "dark" ? "light" : "dark", originEl);
+  }
+
+  const themeButtons = [$("sidebar-theme-btn"), $("mobile-theme-btn"), $("detail-theme-btn"), $("all-health-theme-btn"), $("pro-insights-theme-btn"), $("ai-view-theme-btn")].filter(Boolean);
+
+  themeButtons.forEach((btn) => {
+    btn.addEventListener("click", (event) => toggleTheme(event.currentTarget || btn));
   });
 
   document.querySelectorAll("#more-theme-segmented .seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => applyTheme(btn.dataset.themeVal));
+    btn.addEventListener("click", () => switchTheme(btn.dataset.themeVal, btn));
   });
+
+  // ---- Long-press on a theme icon: choose animation duration & style ----------------------------
+  let themeMotionOrigin = null;
+
+  function renderThemeMotionDialog() {
+    const box = $("theme-motion-content");
+    if (!box) return;
+    const current = themeMotionDraft;
+    const durations = [
+      { value: 0, label: "无动画" },
+      { value: 500, label: "0.5 秒" },
+      { value: 800, label: "0.8 秒" },
+      { value: 1000, label: "1 秒" },
+      { value: 1500, label: "1.5 秒" },
+      { value: 2000, label: "2 秒" },
+    ];
+    const durationHint = current.duration === 0
+      ? "直接切换浅色 / 深色外观，不播放过渡动画"
+      : `切换时整页（玻璃表面、卡片、图表与背景）协调过渡 ${current.duration / 1000} 秒，背景即时到位`;
+    const styles = THEME_STYLE_OPTIONS.map((opt) => {
+      const selected = opt.id === current.style;
+      return `<button type="button" class="glass-select-option${selected ? " is-selected" : ""}" role="radio" aria-checked="${selected ? "true" : "false"}" data-tm-style="${opt.id}">
+        <span class="tm-style-left">
+          <span class="tm-style-icon" aria-hidden="true">${THEME_STYLE_ICONS[opt.id] || THEME_STYLE_ICONS.circle}</span>
+          <span class="tm-style-text">
+            <span class="glass-select-opt-main">${escapeHtml(opt.name)}</span>
+            <span class="glass-select-opt-meta">${escapeHtml(opt.meta)}</span>
+          </span>
+        </span>
+        ${selected ? '<span class="glass-select-check" aria-hidden="true">✓</span>' : ""}
+      </button>`;
+    }).join("");
+    box.innerHTML = `
+      <div class="ai-settings-section-title">动画时长</div>
+      <div class="ai-settings-card">
+        <div class="tm-duration-grid" role="radiogroup" aria-label="主题切换动画时长">
+          ${durations.map((d) => `<button type="button" class="tp-select-chip${d.value === current.duration ? " is-selected" : ""}" role="radio" aria-checked="${d.value === current.duration ? "true" : "false"}" data-tm-duration="${d.value}"><span class="tp-chip-check" aria-hidden="true">✓</span>${escapeHtml(d.label)}</button>`).join("")}
+        </div>
+        <div class="ai-field-hint" id="tm-duration-hint">${escapeHtml(durationHint)}</div>
+      </div>
+      <div class="ai-settings-section-title">动画方式</div>
+      <div class="ai-settings-card tm-style-list" role="radiogroup" aria-label="主题切换动画方式">
+        ${styles}
+      </div>
+      <div class="ai-settings-note">设置只保存在本机，随时可以长按任意画面上的太阳 / 月亮图标重新调整。动画会在页面容器变换期间自动跳过，避免与转场动画冲突。</div>
+      <div class="tp-form-actions">
+        <button type="button" class="ai-btn ai-btn-secondary" data-tm-action="preview">切换并预览</button>
+        <button type="button" class="ai-btn ai-btn-primary" data-tm-action="done">完成</button>
+      </div>`;
+  }
+
+  function openThemeMotionDialog(originEl = null) {
+    const dialog = $("theme-motion-dialog");
+    if (!dialog) return;
+    themeMotionOrigin = originEl || null;
+    themeMotionDraft = readThemeMotion();
+    renderThemeMotionDialog();
+    if (!dialog.open) {
+      dialog.showModal();
+      syncNativeBackState();
+    }
+  }
+
+  async function closeThemeMotionDialog() {
+    const dialog = $("theme-motion-dialog");
+    if (!dialog || !dialog.open || dialog.classList.contains("is-closing")) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const surface = dialog.querySelector(".glass-modal-surface");
+    dialog.classList.add("is-closing");
+    if (surface && !reduced && surface.animate) {
+      const animation = surface.animate(
+        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(12px) scale(.96)" }],
+        { duration: 200, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }
+      );
+      await animation.finished.catch(() => {});
+      animation.cancel();
+    }
+    dialog.classList.remove("is-closing");
+    if (dialog.open) dialog.close();
+    syncNativeBackState();
+  }
+
+  function onThemeMotionClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const durationBtn = target.closest("[data-tm-duration]");
+    if (durationBtn) {
+      saveThemeMotion({ duration: Number(durationBtn.dataset.tmDuration), style: themeMotionDraft.style });
+      triggerNativeHaptic("tick");
+      renderThemeMotionDialog();
+      return;
+    }
+    const styleBtn = target.closest("[data-tm-style]");
+    if (styleBtn) {
+      saveThemeMotion({ duration: themeMotionDraft.duration, style: styleBtn.dataset.tmStyle });
+      triggerNativeHaptic("tick");
+      renderThemeMotionDialog();
+      return;
+    }
+    const action = target.closest("[data-tm-action]")?.dataset.tmAction;
+    if (action === "done") {
+      triggerNativeHaptic("tick");
+      closeThemeMotionDialog();
+    } else if (action === "preview") {
+      triggerNativeHaptic("tick");
+      const origin = themeMotionOrigin;
+      closeThemeMotionDialog().then(() => {
+        setTimeout(() => toggleTheme(origin && origin.isConnected ? origin : null), 30);
+      });
+    }
+  }
+
+  function bindThemeMotionDialog() {
+    const dialog = $("theme-motion-dialog");
+    if (!dialog) return;
+    $("theme-motion-close")?.addEventListener("click", closeThemeMotionDialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeThemeMotionDialog();
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) closeThemeMotionDialog();
+    });
+    dialog.addEventListener("close", () => syncNativeBackState());
+    dialog.nextElementSibling?.addEventListener("click", closeThemeMotionDialog);
+    $("theme-motion-content")?.addEventListener("click", onThemeMotionClick);
+  }
+
+  function bindThemeButtonLongPress(btn) {
+    let timer = 0;
+    let startX = 0;
+    let startY = 0;
+    let longFired = false;
+    const cancel = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+    };
+    btn.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      longFired = false;
+      startX = event.clientX;
+      startY = event.clientY;
+      cancel();
+      timer = setTimeout(() => {
+        timer = 0;
+        longFired = true;
+        triggerNativeHaptic("confirm");
+        openThemeMotionDialog(btn);
+      }, 480);
+    });
+    btn.addEventListener("pointermove", (event) => {
+      if (!timer) return;
+      if (Math.hypot(event.clientX - startX, event.clientY - startY) > 8) cancel();
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((name) => btn.addEventListener(name, cancel));
+    btn.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      cancel();
+      if (!longFired && !$("theme-motion-dialog")?.open) {
+        longFired = true;
+        openThemeMotionDialog(btn);
+      }
+    });
+    // A long press must not also toggle the theme on release.
+    btn.addEventListener(
+      "click",
+      (event) => {
+        if (!longFired) return;
+        longFired = false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true
+    );
+  }
+
+  themeButtons.forEach(bindThemeButtonLongPress);
+  bindThemeMotionDialog();
 
   // -----------------------------------------------------------------------
   // General Helpers & API
@@ -747,6 +1075,9 @@
   let proInsightsScrollY = 0;
   let proInsightsExitTimer = null;
   let proInsightsCache = null;
+  let aiInsightOpen = false;
+  let aiInsightExitTimer = null;
+  let aiInsightScrollY = 0;
   let polarWindow = "30d";
   let heatmapSpan = "26w";
   let selectedHeatmapDate = null;
@@ -1153,6 +1484,20 @@
           label.textContent = st.short_label || (st.sync_result === "unchanged" ? "已是最新数据" : "增量同步完成");
         }
         settleTimer = setTimeout(resetIdle, st.error ? 1800 : 1200);
+      },
+      // Called when navigating into a detail view: drop the pull offset immediately (the sync itself keeps running).
+      cancelForNavigation() {
+        if (phase === "idle" && !mainContent.style.transform) return;
+        clearTimers();
+        phase = "idle";
+        ready = false;
+        indicator.classList.remove("is-dragging", "is-visible", "is-ready", "is-syncing", "is-done", "is-error");
+        indicator.style.opacity = "";
+        indicator.style.transform = "";
+        setRingProgress(0);
+        label.textContent = "继续下拉增量刷新";
+        mainContent.classList.remove("ptr-spring-back");
+        mainContent.style.transform = "";
       },
     };
   }
@@ -2078,6 +2423,8 @@
 
   function pushHealthView(view, options = {}) {
     if (restoringNavigation) return;
+    // Opening a detail view from the summary must not inherit an active pull-to-refresh offset on <main>.
+    window.__panelPtr?.cancelForNavigation?.();
     const previous = { ...navigationRoute, scrollY: window.scrollY, filter: currentSportFilter };
     if (detailState) previous.metricOptions = { ...detailState };
     if (proInsightsOpen) previous.insightsTab = proInsightsTab;
@@ -2121,6 +2468,7 @@
       if (prior.view === "metric" && route.view !== "metric") closingEl = $("metric-detail-view");
       else if (prior.view === "all-health") closingEl = $("all-health-view");
       else if (prior.view === "insights") closingEl = $("pro-insights-view");
+      else if (prior.view === "ai") closingEl = $("ai-insight-view");
       else if (prior.view === "workout") closingEl = $("workout-detail-card");
       if (closingEl && closingEl.classList.contains("hidden") && prior.view !== "workout") {
         closingEl = null;
@@ -2190,6 +2538,9 @@
       }
       if (route.view === "insights") {
         await openProInsightsView(route.insightsTab, route.tab, null, { keepClosingEl: closingEl });
+      }
+      if (route.view === "ai") {
+        openAiInsightView(null, { keepClosingEl: closingEl });
       }
       if (route.view === "overlay" && overlaySeries.size) openTrainingOverlay();
       if (closingEl) freezePanelAnimations($("tab-" + (route.tab || "summary")));
@@ -2293,8 +2644,9 @@
           $("metric-detail-view")?.classList.add("hidden");
           $("all-health-view")?.classList.add("hidden");
           $("pro-insights-view")?.classList.add("hidden");
+          $("ai-insight-view")?.classList.add("hidden");
           document.querySelectorAll(".tab-panel").forEach((p) => {
-            if (p.id === "metric-detail-view" || p.id === "all-health-view" || p.id === "pro-insights-view") return;
+            if (p.id === "metric-detail-view" || p.id === "all-health-view" || p.id === "pro-insights-view" || p.id === "ai-insight-view") return;
             p.classList.toggle("hidden", p.id !== "tab-workouts");
           });
           document.querySelectorAll(".nav-item, .bottom-tab-btn").forEach((b) => {
@@ -2338,6 +2690,10 @@
       clearTimeout(proInsightsExitTimer);
       proInsightsExitTimer = null;
     }
+    if (aiInsightExitTimer) {
+      clearTimeout(aiInsightExitTimer);
+      aiInsightExitTimer = null;
+    }
     setDockCompact(false);
     if (tab === "workouts" && opts.openDetailId) {
       workoutOrigin = { tab: currentTab, y: window.scrollY, detail: detailState && { ...detailState }, pro: proInsightsOpen ? proInsightsTab : null, filter: currentSportFilter };
@@ -2346,6 +2702,7 @@
     currentTab = tab;
     allHealthOpen = false;
     proInsightsOpen = false;
+    aiInsightOpen = false;
     detailState = null;
     detailDataCache = null;
     const keepEl = opts.keepClosingEl || null;
@@ -2358,6 +2715,7 @@
     if (keepEl !== $("metric-detail-view")) $("metric-detail-view").classList.add("hidden");
     if (keepEl !== $("all-health-view")) $("all-health-view")?.classList.add("hidden");
     if (keepEl !== $("pro-insights-view")) $("pro-insights-view")?.classList.add("hidden");
+    if (keepEl !== $("ai-insight-view")) $("ai-insight-view")?.classList.add("hidden");
 
     document.querySelectorAll(".nav-item, .bottom-tab-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tab);
@@ -2368,11 +2726,12 @@
       restoringNavigation && (
         opts.forTargetView === "all-health" ||
         opts.forTargetView === "metric" ||
-        opts.forTargetView === "insights"
+        opts.forTargetView === "insights" ||
+        opts.forTargetView === "ai"
       )
     );
     document.querySelectorAll(".tab-panel").forEach((p) => {
-      if (p.id === "metric-detail-view" || p.id === "all-health-view" || p.id === "pro-insights-view") return;
+      if (p.id === "metric-detail-view" || p.id === "all-health-view" || p.id === "pro-insights-view" || p.id === "ai-insight-view") return;
       if (p.id === "tab-workouts" && opts.keepWorkoutsMounted) {
         p.classList.remove("hidden");
         return;
@@ -2386,6 +2745,7 @@
 
     const mTitle = $("mobile-page-title");
     if (mTitle) mTitle.textContent = TAB_TITLES[tab] || "健康";
+    syncLayoutCustomHeader(tab);
 
     let tabDidRender = false;
     if (tab === "summary") {
@@ -2713,6 +3073,98 @@
   $("pro-insights-back-btn")?.addEventListener("click", () => requestHealthBack(closeProInsightsView));
   $("wo-pro-insights-btn")?.addEventListener("click", (e) => openProInsightsView("aerobic", "workouts", e.currentTarget));
   $("browse-pro-insights-btn")?.addEventListener("click", (e) => openProInsightsView("load", "browse", e.currentTarget));
+
+  // -----------------------------------------------------------------------
+  // AI insight view: first-class view-stack page (same container transform as details)
+  // -----------------------------------------------------------------------
+
+  function openAiInsightView(originEl = null, opts = {}) {
+    if (!restoringNavigation) cancelActiveTransition();
+    const shouldAnimate = Boolean(!restoringNavigation && originEl && canUseContainerTransform());
+    const originMeta = shouldAnimate ? captureOriginCard(originEl) : null;
+    pushHealthView("ai");
+    if (originMeta) originByDepth.set(navigationRoute.depth, originMeta);
+    if (aiInsightExitTimer) {
+      clearTimeout(aiInsightExitTimer);
+      aiInsightExitTimer = null;
+    }
+    aiInsightOpen = true;
+    aiInsightScrollY = window.scrollY || 0;
+    setDockCompact(false);
+    const view = $("ai-insight-view");
+    const renderView = () => {
+      if (!restoringNavigation) view?.classList.remove("no-anim-replay");
+      window.__onAiViewOpened?.();
+      window.__renderAiView?.();
+    };
+    if (originMeta && view) {
+      runContainerOpenTransition({
+        targetEl: view,
+        originMeta,
+        prepare: () => {
+          renderView();
+          sealOneShotAnimations(view);
+        },
+        onFinish: () => {
+          if (!aiInsightOpen) return;
+          $("app-shell").classList.add("detail-active");
+          document.querySelectorAll(".tab-panel").forEach((p) => {
+            if (p !== view) p.classList.add("hidden");
+          });
+          view.classList.remove("hidden");
+        },
+      });
+      return;
+    }
+    renderView();
+    $("app-shell").classList.add("detail-active");
+    const keepEl = opts.keepClosingEl || null;
+    document.querySelectorAll(".tab-panel").forEach((p) => {
+      if (p === keepEl) return;
+      if (p.id === "tab-workouts" && p.classList.contains("ct-keep-mounted")) return;
+      p.classList.add("hidden");
+    });
+    if (view) {
+      if (restoringNavigation) freezePanelAnimations(view);
+      view.classList.remove("hidden");
+      if (!restoringNavigation) triggerViewTransition(view, "ios-view-enter");
+    }
+    if (!restoringNavigation) window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function closeAiInsightView() {
+    if (!aiInsightOpen) return;
+    aiInsightOpen = false;
+    const view = $("ai-insight-view");
+    if (!view) return;
+    triggerViewTransition(view, "ios-view-exit-right");
+    const finishClose = () => {
+      aiInsightExitTimer = null;
+      view.classList.remove("ios-view-exit-right");
+      view.classList.add("hidden");
+      $("app-shell").classList.remove("detail-active");
+      document.querySelectorAll(".tab-panel").forEach((p) => {
+        if (p.id === "metric-detail-view" || p.id === "all-health-view" || p.id === "pro-insights-view" || p.id === "ai-insight-view") return;
+        const isBack = p.id === `tab-${currentTab || "summary"}`;
+        if (isBack) freezePanelAnimations(p);
+        p.classList.toggle("hidden", !isBack);
+      });
+      updateDockPosition(currentTab || "summary");
+      window.scrollTo({ top: aiInsightScrollY, behavior: "instant" });
+      syncNativeBackState();
+      setTimeout(resizeAllCharts, 40);
+    };
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      finishClose();
+    } else {
+      aiInsightExitTimer = setTimeout(finishClose, 175);
+    }
+  }
+
+  $("ai-view-back-btn")?.addEventListener("click", () => requestHealthBack(closeAiInsightView));
+  window.__openAiView = (originEl) => openAiInsightView(originEl || null);
+  window.__isAiViewOpen = () => aiInsightOpen;
 
   // Push / Pop Metric Detail Stack
   const RESEARCH_PANELS = {
@@ -9727,6 +10179,7 @@
       });
     });
     browseRenderedRef = data;
+    applyLayoutCustom("browse");
   }
 
   async function fetchDaySnapshotData(dateStr = "") {
@@ -9802,6 +10255,348 @@
     });
     dayRenderedDate = data.date || "";
   }
+
+  // -----------------------------------------------------------------------
+  // Page layout customisation (摘要 / 浏览): show / hide and reorder blocks
+  // -----------------------------------------------------------------------
+
+  const LAYOUT_CUSTOM_DEFAULTS = {
+    summary: {
+      storage: "hwh_summary_custom",
+      blocks: [
+        { id: "hero", title: "健身圆环与睡眠", icon: "activity", color: "var(--ring-move)", bg: "rgba(250,17,79,0.12)" },
+        { id: "readiness", title: "准备度", icon: "readiness", color: "var(--apple-green)", bg: "rgba(48,209,88,0.12)" },
+        { id: "ai", title: "AI 解读", icon: "ai", color: "var(--apple-blue)", bg: "rgba(0,122,255,0.14)" },
+        { id: "vitals", title: "昨夜生命体征", icon: "heart_rate", color: "var(--apple-red)", bg: "rgba(255,45,85,0.12)" },
+        { id: "pins", title: "置顶", icon: "pins", color: "var(--apple-blue)", bg: "rgba(0,122,255,0.12)" },
+        { id: "highlights", title: "提要", icon: "highlights", color: "var(--apple-indigo)", bg: "rgba(88,86,214,0.12)" },
+        { id: "athletic", title: "体能与跑力", icon: "running_index", color: "var(--apple-green)", bg: "rgba(40,205,65,0.12)" },
+        { id: "trends", title: "近期趋势", icon: "training_index", color: "var(--apple-blue)", bg: "rgba(0,122,255,0.12)" },
+        { id: "workouts", title: "最近体能训练", icon: "distance", color: "var(--apple-orange)", bg: "rgba(255,149,0,0.12)" },
+      ],
+    },
+    browse: {
+      storage: "hwh_browse_custom",
+      blocks: [
+        { id: "pro", title: "准备度与洞察", icon: "readiness", color: "var(--apple-green)", bg: "rgba(48,209,88,0.12)" },
+        { id: "categories", title: "健康类别", icon: "activity", color: "var(--ring-move)", bg: "rgba(250,17,79,0.12)" },
+        { id: "body", title: "身体测量", icon: "body_composition", color: "var(--apple-teal)", bg: "rgba(20,184,166,0.13)" },
+        { id: "research", title: "华为创新研究", icon: "heart_rate", color: "var(--apple-red)", bg: "rgba(255,45,85,0.12)" },
+        { id: "snapshot", title: "单日全景快照", icon: "steps", color: "var(--apple-orange)", bg: "rgba(255,149,0,0.12)" },
+      ],
+    },
+  };
+  const LAYOUT_CUSTOM_RESEARCH = [
+    { id: "research_heart", title: "心脏健康研究", color: "var(--apple-red)", icon: "heart_rate" },
+    { id: "research_vascular", title: "血管健康研究", color: "var(--apple-blue)", icon: "vascular" },
+    { id: "research_breath", title: "呼吸健康研究", color: "var(--apple-teal)", icon: "spo2" },
+    { id: "research_sleep", title: "睡眠呼吸暂停研究", color: "var(--apple-indigo)", icon: "sleep" },
+    { id: "research_plateau", title: "高原血氧研究", color: "var(--apple-indigo)", icon: "spo2" },
+    { id: "research_pressure", title: "血压相关研究", color: "var(--apple-indigo)", icon: "vascular" },
+  ];
+  const LAYOUT_AI_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.4L19.5 10l-5.6 1.6L12 17l-1.9-5.4L4.5 10l5.6-1.6z"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>';
+  const LAYOUT_PIN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>';
+  const LAYOUT_HIGHLIGHTS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h9"/><path d="M4 18h12"/><path d="M16.5 13.5l2 2 3.5-4"/></svg>';
+
+  function layoutBlockIcon(name) {
+    if (name === "ai") return LAYOUT_AI_ICON;
+    if (name === "pins") return LAYOUT_PIN_ICON;
+    if (name === "highlights") return LAYOUT_HIGHLIGHTS_ICON;
+    return appleCategoryIconSvg(name);
+  }
+
+  function defaultLayoutOrder(tab) {
+    return LAYOUT_CUSTOM_DEFAULTS[tab].blocks.map((block) => block.id);
+  }
+
+  function normalizeLayoutOrder(tab, order) {
+    const ids = defaultLayoutOrder(tab);
+    const seen = new Set();
+    const out = [];
+    if (Array.isArray(order)) {
+      for (const id of order) {
+        if (ids.includes(id) && !seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+      }
+    }
+    for (const id of ids) if (!seen.has(id)) out.push(id);
+    return out;
+  }
+
+  function readLayoutCustom(tab) {
+    const def = LAYOUT_CUSTOM_DEFAULTS[tab];
+    const fallback = { enabled: false, hidden: [], order: defaultLayoutOrder(tab) };
+    try {
+      const raw = JSON.parse(localStorage.getItem(def.storage) || "null");
+      if (!raw || typeof raw !== "object") return fallback;
+      const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((id) => typeof id === "string") : [];
+      if (tab === "browse" && hidden.includes("readiness")) {
+        // v1.2.0 stored the 准备度与洞察 entry as "readiness"; the block id is now "pro".
+        hidden.splice(hidden.indexOf("readiness"), 1);
+        if (!hidden.includes("pro")) hidden.push("pro");
+      }
+      return { enabled: Boolean(raw.enabled), hidden, order: normalizeLayoutOrder(tab, raw.order) };
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  const layoutCustomState = { summary: readLayoutCustom("summary"), browse: readLayoutCustom("browse") };
+
+  function saveLayoutCustom(tab) {
+    const state = layoutCustomState[tab];
+    try {
+      localStorage.setItem(
+        LAYOUT_CUSTOM_DEFAULTS[tab].storage,
+        JSON.stringify({ enabled: state.enabled, hidden: state.hidden, order: state.order })
+      );
+    } catch (_) {}
+  }
+
+  function layoutCustomCategoryItems() {
+    if (!overviewCache) return [];
+    return getBrowseMetricItems(overviewCache).filter((item) => item.metric !== "body_composition");
+  }
+
+  function applyLayoutCustom(tab) {
+    const container = $(tab === "summary" ? "tab-summary" : "tab-browse");
+    if (!container) return;
+    const state = layoutCustomState[tab];
+    const on = state.enabled;
+    const hidden = new Set(on ? state.hidden : []);
+    const blocks = new Map();
+    container.querySelectorAll(`.${tab}-block[data-block]`).forEach((el) => blocks.set(el.dataset.block, el));
+    // Reorder DOM blocks: saved order in custom mode, default order otherwise.
+    const order = on ? state.order : defaultLayoutOrder(tab);
+    let anchor = container.querySelector(":scope > .page-head");
+    if (anchor) {
+      for (const id of order) {
+        const el = blocks.get(id);
+        if (!el) continue;
+        anchor.after(el);
+        anchor = el;
+      }
+    }
+    for (const el of blocks.values()) el.classList.toggle("hidden", hidden.has(el.dataset.block));
+    if (tab !== "browse") return;
+
+    const catBox = $("browse-categories");
+    let visibleCategories = 0;
+    catBox?.querySelectorAll(".grouped-row").forEach((row) => {
+      const hide = hidden.has(row.dataset.metric);
+      row.classList.toggle("hidden", hide);
+      if (!hide) visibleCategories += 1;
+    });
+    let visibleResearch = 0;
+    container.querySelectorAll("button[data-metric^='research_']").forEach((row) => {
+      const hide = hidden.has(row.dataset.metric);
+      row.classList.toggle("hidden", hide);
+      if (!hide) visibleResearch += 1;
+    });
+    const categoriesBlock = blocks.get("categories");
+    if (categoriesBlock && catBox && catBox.children.length) {
+      categoriesBlock.classList.toggle("hidden", hidden.has("categories") || visibleCategories === 0);
+    }
+    const researchBlock = blocks.get("research");
+    if (researchBlock) researchBlock.classList.toggle("hidden", hidden.has("research") || visibleResearch === 0);
+    const bodyBlock = blocks.get("body");
+    if (bodyBlock) {
+      const bodySection = $("browse-body-measurements");
+      const hasBodyRow = Boolean(bodySection?.querySelector(".grouped-row"));
+      bodyBlock.classList.toggle("hidden", hidden.has("body") || !hasBodyRow);
+    }
+  }
+
+  function syncLayoutCustomHeader(tab) {
+    const supported = tab === "summary" || tab === "browse";
+    const btn = $("layout-custom-btn");
+    if (btn) {
+      btn.classList.toggle("hidden", !supported);
+      btn.dataset.customTab = supported ? tab : "";
+      btn.setAttribute("aria-pressed", supported && layoutCustomState[tab].enabled ? "true" : "false");
+      btn.setAttribute("aria-label", tab === "browse" ? "自定义浏览页显示与排序" : "自定义摘要页显示与排序");
+    }
+    $("summary-custom-btn-desktop")?.setAttribute("aria-pressed", layoutCustomState.summary.enabled ? "true" : "false");
+    $("browse-custom-btn-desktop")?.setAttribute("aria-pressed", layoutCustomState.browse.enabled ? "true" : "false");
+  }
+
+  const layoutCustomDialog = $("layout-custom-dialog");
+  let layoutCustomTab = "summary";
+
+  function renderLayoutCustomEditor() {
+    const box = $("layout-custom-content");
+    if (!box) return;
+    const tab = layoutCustomTab;
+    const def = LAYOUT_CUSTOM_DEFAULTS[tab];
+    const state = layoutCustomState[tab];
+    const hidden = new Set(state.hidden);
+    const title = $("layout-custom-title");
+    if (title) title.textContent = tab === "summary" ? "自定义摘要页" : "自定义浏览页";
+    const blockRow = (block, index) => `
+      <div class="layout-row" data-layout-block="${block.id}">
+        <div class="layout-row-left">
+          <div class="cat-icon-box" style="background:${block.bg};color:${block.color}">${layoutBlockIcon(block.icon)}</div>
+          <div class="layout-row-title">${escapeHtml(block.title)}</div>
+        </div>
+        <div class="layout-row-actions">
+          <button type="button" class="text-link-btn" data-layout-move="up" data-block="${block.id}" ${index === 0 ? "disabled" : ""} aria-label="上移${escapeHtml(block.title)}">上移</button>
+          <button type="button" class="text-link-btn" data-layout-move="down" data-block="${block.id}" ${index === state.order.length - 1 ? "disabled" : ""} aria-label="下移${escapeHtml(block.title)}">下移</button>
+          <button type="button" class="ios-switch-btn" role="switch" aria-checked="${hidden.has(block.id) ? "false" : "true"}" aria-label="显示${escapeHtml(block.title)}" data-layout-toggle="${block.id}"><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
+        </div>
+      </div>`;
+    const itemRow = (id, name, color, bg, icon) => `
+      <div class="layout-row layout-item-row">
+        <div class="layout-row-left">
+          <div class="cat-icon-box" style="background:${bg};color:${color}">${appleCategoryIconSvg(icon)}</div>
+          <div class="layout-row-title">${escapeHtml(name)}</div>
+        </div>
+        <button type="button" class="ios-switch-btn" role="switch" aria-checked="${hidden.has(id) ? "false" : "true"}" aria-label="显示${escapeHtml(name)}" data-layout-toggle="${id}"><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
+      </div>`;
+    let itemsHtml = "";
+    if (tab === "browse") {
+      const categories = layoutCustomCategoryItems();
+      itemsHtml = `
+        <div class="ai-settings-section-title">健康类别内项目</div>
+        <div class="layout-card">
+          ${categories.length ? categories.map((item) => itemRow(item.metric, item.title, item.color, item.bg, item.metric)).join("") : '<div class="layout-empty-note">同步健康数据后可在此调整具体健康类别</div>'}
+        </div>
+        <div class="ai-settings-section-title">华为创新研究项目</div>
+        <div class="layout-card">
+          ${LAYOUT_CUSTOM_RESEARCH.map((item) => itemRow(item.id, item.title, item.color, `color-mix(in srgb, ${item.color} 14%, transparent)`, item.icon)).join("")}
+        </div>`;
+    }
+    box.innerHTML = `
+      <div class="ai-settings-card">
+        <div class="ai-settings-row">
+          <div>
+            <div>启用自定义</div>
+            <div class="row-sub">开启后按下方开关与顺序显示；关闭则恢复默认的全部显示与顺序</div>
+          </div>
+          <button type="button" class="ios-switch-btn" role="switch" aria-checked="${state.enabled ? "true" : "false"}" aria-label="启用自定义" data-layout-enabled><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
+        </div>
+      </div>
+      <div class="ai-settings-section-title">板块顺序与显示</div>
+      <div class="layout-card">
+        ${state.order.map((id, index) => {
+          const block = def.blocks.find((b) => b.id === id);
+          return block ? blockRow(block, index) : "";
+        }).join("")}
+      </div>
+      ${itemsHtml}
+      <div class="ai-settings-actions">
+        <button type="button" class="text-link-btn" data-layout-reset>恢复默认顺序</button>
+      </div>
+      <div class="ai-settings-note">上移 / 下移调整板块位置，右侧开关控制是否显示。设置只保存在本机。</div>
+    `;
+  }
+
+  function openLayoutCustomEditor(tab) {
+    if (!layoutCustomDialog) return;
+    layoutCustomTab = tab === "browse" ? "browse" : "summary";
+    renderLayoutCustomEditor();
+    if (!layoutCustomDialog.open) {
+      layoutCustomDialog.showModal();
+      syncNativeBackState();
+    }
+  }
+
+  async function closeLayoutCustomEditor() {
+    const dialog = layoutCustomDialog;
+    if (!dialog || !dialog.open || dialog.classList.contains("is-closing")) return;
+    dialog.classList.add("is-closing");
+    const surface = dialog.querySelector(".glass-modal-surface");
+    await animateDialogDismiss(
+      dialog,
+      surface,
+      ".glass-modal-backdrop",
+      { opacity: 0, transform: "translateY(12px) scale(.96)" },
+      200,
+      false
+    );
+    dialog.classList.remove("is-closing");
+    syncNativeBackState();
+  }
+
+  const layoutCustomBtn = $("layout-custom-btn");
+  layoutCustomBtn?.addEventListener("click", () => {
+    const tab = layoutCustomBtn.dataset.customTab;
+    if (tab !== "summary" && tab !== "browse") return;
+    triggerNativeHaptic("tick");
+    openLayoutCustomEditor(tab);
+  });
+  for (const id of ["summary-custom-btn-desktop", "browse-custom-btn-desktop"]) {
+    $(id)?.addEventListener("click", (event) => {
+      const tab = event.currentTarget.dataset.customTab;
+      if (tab !== "summary" && tab !== "browse") return;
+      triggerNativeHaptic("tick");
+      openLayoutCustomEditor(tab);
+    });
+  }
+  $("layout-custom-done")?.addEventListener("click", closeLayoutCustomEditor);
+  $("layout-custom-content")?.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const tab = layoutCustomTab;
+    const state = layoutCustomState[tab];
+    const box = $("layout-custom-content");
+    const scrollTop = box ? box.scrollTop : 0;
+    const refresh = () => {
+      saveLayoutCustom(tab);
+      applyLayoutCustom(tab);
+      syncLayoutCustomHeader(currentTab);
+      renderLayoutCustomEditor();
+      if (box) box.scrollTop = scrollTop;
+    };
+    if (target.closest("[data-layout-enabled]")) {
+      state.enabled = !state.enabled;
+      triggerNativeHaptic("tick");
+      refresh();
+      return;
+    }
+    const moveBtn = target.closest("[data-layout-move]");
+    if (moveBtn && !moveBtn.disabled) {
+      const id = moveBtn.dataset.block;
+      const index = state.order.indexOf(id);
+      const swap = index + (moveBtn.dataset.layoutMove === "up" ? -1 : 1);
+      if (index >= 0 && swap >= 0 && swap < state.order.length) {
+        [state.order[index], state.order[swap]] = [state.order[swap], state.order[index]];
+        triggerNativeHaptic("tick");
+        refresh();
+      }
+      return;
+    }
+    const toggle = target.closest("[data-layout-toggle]");
+    if (toggle) {
+      const id = toggle.dataset.layoutToggle;
+      const index = state.hidden.indexOf(id);
+      if (index >= 0) state.hidden.splice(index, 1);
+      else state.hidden.push(id);
+      triggerNativeHaptic("tick");
+      refresh();
+      return;
+    }
+    if (target.closest("[data-layout-reset]")) {
+      state.order = defaultLayoutOrder(tab);
+      triggerNativeHaptic("tick");
+      refresh();
+    }
+  });
+  if (layoutCustomDialog) {
+    layoutCustomDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeLayoutCustomEditor();
+    });
+    layoutCustomDialog.addEventListener("click", (event) => {
+      if (event.target === layoutCustomDialog) closeLayoutCustomEditor();
+    });
+    layoutCustomDialog.nextElementSibling?.addEventListener("click", closeLayoutCustomEditor);
+  }
+  applyLayoutCustom("summary");
+  applyLayoutCustom("browse");
+  syncLayoutCustomHeader(currentTab);
+
 
   $("day-picker").addEventListener("change", (e) => {
     if (e.target.value) loadDaySnapshot(e.target.value);

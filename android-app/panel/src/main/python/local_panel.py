@@ -405,6 +405,13 @@ def mcp_read(database, tool, arguments):
                           separators=(",", ":"), allow_nan=False)
 
 
+def health_connect_export(database_path, since_ms=0):
+    """Records shaped for Android Health Connect (see health_connect.py)."""
+    from health_connect import export_records
+    with _db_lock:
+        return export_records(database_path, int(since_ms or 0))
+
+
 def research_cipher_apk_range(apk):
     import struct
     import zipfile
@@ -425,3 +432,34 @@ def merge_plain_research_snapshot(source, target):
     with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
         src.backup(dst)
     verify_exported_sqlite(target)
+def training_profile(database):
+    """Latest scale-derived hints (weight / height / body fat / age / gender) for the training-plan form."""
+    out = {
+        "ok": True, "weight_kg": None, "height_cm": None, "body_fat_pct": None,
+        "age": None, "gender": None,
+    }
+    try:
+        if not Path(database).is_file():
+            return out
+        with closing(open_health_db(database, readonly=True)) as con:
+            table = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='body_composition'"
+            ).fetchone()
+            if table:
+                row = con.execute(
+                    "SELECT weight_kg, height_cm, body_fat_pct, age, gender FROM body_composition "
+                    "ORDER BY start_ms DESC LIMIT 1"
+                ).fetchone()
+                if row:
+                    out["weight_kg"] = row["weight_kg"]
+                    out["height_cm"] = row["height_cm"]
+                    out["body_fat_pct"] = row["body_fat_pct"]
+                    out["age"] = row["age"]
+                    if row["gender"] == 1:
+                        out["gender"] = "male"
+                    elif row["gender"] == 2:
+                        out["gender"] = "female"
+    except Exception:
+        logging.exception("training_profile failed")
+        out = {"ok": False}
+    return out

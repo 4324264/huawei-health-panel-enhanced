@@ -2870,7 +2870,8 @@ tr:last-child td { border-bottom: none; }
   }
 
   .app-shell.wo-detail-active #tab-workouts > .page-head,
-  .app-shell.wo-detail-active #tab-workouts > .workouts-toolbar {
+  .app-shell.wo-detail-active #tab-workouts > .workouts-toolbar,
+  .app-shell.wo-detail-active #tab-workouts > #training-plan-section {
     display: none !important;
   }
 
@@ -4619,7 +4620,8 @@ html { overscroll-behavior-y: contain; }
   background-size: 28px 28px;
 }
 
-.offline-empty #tab-summary > :not(.page-head, .hero-grid),
+.offline-empty #tab-summary > :not(.page-head, .summary-block),
+.offline-empty #tab-summary > .summary-block:not([data-block="hero"]),
 .offline-empty #hero-sleep-card {
   display: none;
 }
@@ -5180,7 +5182,54 @@ html { overscroll-behavior-y: contain; }
   background-color: rgb(0 0 0 / 0.54);
 }
 
+/* Dialogs added in this fork (自定义 / AI 解读 / Health Connect / 本地网页服务): the dimmed blur
+   backdrop is applied in one step (no transparent-then-blur transition). The dialog panel itself keeps
+   its motion, but animates position/scale only — never opacity — so its Liquid Glass material is fully
+   blurred from the very first frame instead of looking transparent and then turning blurry. */
+.glass-modal-dialog + .glass-modal-backdrop.ai-modal-backdrop,
+.glass-modal-dialog.is-closing + .glass-modal-backdrop.ai-modal-backdrop {
+  transition: none;
+}
+
+@keyframes ai-modal-enter {
+  from { transform: translateY(18px) scale(0.94); }
+  to { transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass-modal-dialog.ai-modal-dialog[open] .glass-modal-surface {
+    animation: ai-modal-enter 300ms cubic-bezier(0.22, 1.08, 0.36, 1) backwards;
+  }
+}
+
+/* While any modal dialog is open, keep the floating sync indicator (「研究数据」) out of the
+   modal layer so it does not sit oddly against the blurred backdrop. Sync continues in the background. */
+body:has(dialog[open]) #ptr-indicator {
+  opacity: 0 !important;
+  visibility: hidden;
+}
+
+/* Detail views (摘要里打开的指标详情 / AI 解读 / 专业洞察等) own the top of the screen with their own
+   glass nav bar; keep the floating sync pill out of that bar so it never covers the page title. Sync
+   progress is shown again as soon as the detail view is closed. */
+.app-shell.detail-active #ptr-indicator,
+.app-shell.wo-detail-active #ptr-indicator {
+  opacity: 0 !important;
+  visibility: hidden;
+}
+
+/* A pull-to-refresh sync offsets .main-content with a transform (translate3d). That transform would
+   turn <main> into the containing block / stacking context of the fixed modal backdrops, so the
+   sticky header and the bottom dock would pop above the dimmed blur layer. Cancel the offset while a
+   dialog is open so the modal backdrop always covers the whole screen uniformly. */
+body:has(dialog[open]) .main-content {
+  transform: none !important;
+  transition: none !important;
+}
+
 .glass-modal-surface {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   max-height: min(82dvh, 640px);
@@ -5195,6 +5244,21 @@ html { overscroll-behavior-y: contain; }
 
 :root[data-theme="dark"] .glass-modal-surface {
   background: linear-gradient(155deg, rgba(34, 38, 50, 0.94), rgba(20, 22, 30, 0.90));
+}
+
+/* When the Liquid Glass surface (dashboard-glass) is mounted, the host becomes a transparent
+   frame and the glass library paints the material, exactly like the header, dock and nav bars. */
+.glass-modal-surface.has-library-glass {
+  background: transparent;
+  border-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 18px 44px rgb(0 0 0 / .16);
+}
+
+:root[data-theme="dark"] .glass-modal-surface.has-library-glass {
+  background: transparent;
+  box-shadow: 0 18px 44px rgb(0 0 0 / .5);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -6470,4 +6534,1025 @@ html.ct-animating .glass-touch-layer .glass-touch-glow::before {
   .bc-tile-label { font-size: 13px; }
   .bc-comp-body { grid-template-columns: minmax(100px, 152px) minmax(160px, 320px); justify-content: center; }
   .bc-peer-label { font-size: 13px; }
+}
+
+/* ------------------------------------------------------------------------- */
+/* iOS-style switch (shared)                                                  */
+/* ------------------------------------------------------------------------- */
+
+.ios-switch {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--seg-bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ios-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: transform 0.2s cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+
+[aria-checked="true"] > .ios-switch,
+.ios-switch.is-on {
+  background: var(--apple-green);
+  box-shadow: none;
+}
+
+[aria-checked="true"] > .ios-switch .ios-switch-knob,
+.ios-switch.is-on .ios-switch-knob {
+  transform: translateX(14px);
+}
+
+.ios-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 6px;
+  margin: -6px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Page layout customisation (摘要 / 浏览): header button + editor rows        */
+/* ------------------------------------------------------------------------- */
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 10px;
+}
+
+.layout-custom-btn {
+  color: var(--text);
+}
+
+/* Same circular Liquid Glass pill as the theme button in every state: icon only, no tint. */
+.layout-custom-btn .layout-custom-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.layout-custom-desktop {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .layout-custom-desktop {
+    display: inline-flex;
+  }
+}
+
+.layout-card {
+  border-radius: 18px;
+  background: rgba(120, 120, 128, 0.08);
+  padding: 4px 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-theme="dark"] .layout-card {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.layout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 0;
+  position: relative;
+}
+
+.layout-row + .layout-row::before {
+  content: "";
+  position: absolute;
+  left: 50px;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--hairline);
+}
+
+.layout-row-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.layout-row-left .cat-icon-box {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.layout-row-left .cat-icon-box svg {
+  width: 19px;
+  height: 19px;
+}
+
+.layout-row-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.layout-row-actions .text-link-btn {
+  font-size: 13px;
+  padding: 4px 0;
+}
+
+.layout-row-actions .text-link-btn:disabled {
+  opacity: 0.35;
+}
+
+.layout-item-row {
+  min-height: 46px;
+}
+
+.layout-item-row .cat-icon-box {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.layout-item-row .cat-icon-box svg {
+  width: 17px;
+  height: 17px;
+}
+
+.layout-item-row .layout-row-title {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.layout-empty-note {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* AI view (native view-stack page) composer: a floating Liquid Glass capsule over the scrolling page. */
+.ai-view-composer {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(calc(100% - 24px), 820px);
+  z-index: 55;
+  pointer-events: none;
+}
+
+.ai-view-composer > * {
+  pointer-events: auto;
+}
+
+#ai-view-body {
+  padding-bottom: 150px;
+}
+
+/* Small provider · model line under the "AI 解读" title; tap to switch model or manage providers. */
+.ai-view-subline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: -8px auto 10px;
+  padding: 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ai-view-subline #ai-view-subline-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-view-subline svg {
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+.ai-view-subline:active {
+  opacity: 0.6;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Local web server dialog (本地网页服务)                                     */
+/* ------------------------------------------------------------------------- */
+
+.web-status {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  margin-left: 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 1px;
+  color: var(--text-2);
+  background: rgba(120, 120, 128, 0.14);
+}
+
+.web-status.is-ok {
+  color: var(--apple-green);
+  background: color-mix(in srgb, var(--apple-green) 15%, transparent);
+}
+
+.web-status.is-pending {
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+}
+
+.web-status.is-error {
+  color: var(--apple-red);
+  background: color-mix(in srgb, var(--apple-red) 14%, transparent);
+}
+
+.web-address-block + .web-address-block,
+.web-address-block + .web-forward-row,
+.web-forward-row + .web-address-block {
+  position: relative;
+  padding-top: 10px;
+}
+
+.web-address-block + .web-address-block::before,
+.web-address-block + .web-forward-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--hairline);
+}
+
+.web-address {
+  margin-top: 2px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(120, 120, 128, 0.10);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-x: auto;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+
+:root[data-theme="dark"] .web-address,
+:root[data-theme="dark"] .web-forward-cmd {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.web-address code,
+.web-forward-cmd code,
+.web-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.web-inline-code {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(120, 120, 128, 0.14);
+  overflow-wrap: anywhere;
+}
+
+.web-forward-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.web-forward-cmd {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(120, 120, 128, 0.10);
+  overflow-x: auto;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+
+.web-forward-row .text-link-btn {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  padding: 4px 0;
+}
+
+.web-port-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.web-port-input {
+  width: 104px;
+  padding: 8px 10px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.web-port-edit .ios-btn-secondary {
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+}
+
+.web-port-row .ios-btn-secondary[disabled],
+.web-port-input[disabled] {
+  opacity: 0.45;
+}
+
+.ai-settings-row .ios-switch-btn[disabled] {
+  opacity: 0.4;
+}
+/* ------------------------------------------------------------------------- */
+/* Training plan (训练计划) card on the workouts page                         */
+/* ------------------------------------------------------------------------- */
+
+.training-plan-section {
+  margin: 0 0 14px;
+}
+
+.tp-card {
+  margin-top: 0;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tp-head-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tp-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+}
+
+.tp-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tp-head-text {
+  min-width: 0;
+}
+
+.tp-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tp-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.tp-sub {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.tp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--text-2);
+  background: rgba(120, 120, 128, 0.14);
+}
+
+.tp-badge.is-ok {
+  color: var(--apple-green);
+  background: color-mix(in srgb, var(--apple-green) 15%, transparent);
+}
+
+.tp-badge.is-warn {
+  color: var(--apple-orange);
+  background: color-mix(in srgb, var(--apple-orange) 16%, transparent);
+}
+
+.tp-badge.is-info {
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+}
+
+.tp-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.tp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-empty {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.tp-review {
+  border-radius: 14px;
+  background: rgba(120, 120, 128, 0.08);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+:root[data-theme="dark"] .tp-review {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tp-review-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tp-review-comment {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.tp-review-meta {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.tp-days {
+  display: flex;
+  flex-direction: column;
+}
+
+.tp-day {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.tp-day + .tp-day::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--hairline);
+}
+
+.tp-day-date {
+  width: 44px;
+  flex-shrink: 0;
+  text-align: center;
+  padding-top: 1px;
+}
+
+.tp-day-md {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-day.is-today .tp-day-md {
+  color: var(--apple-blue);
+}
+
+.tp-day-dow {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 1px;
+}
+
+.tp-day-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.tp-day-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tp-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tp-day-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tp-day-detail {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.tp-day-actual {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.tp-day-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.tp-day-status {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+
+.tp-day-status.is-done {
+  color: var(--apple-green);
+  background: color-mix(in srgb, var(--apple-green) 15%, transparent);
+}
+
+.tp-day-status.is-partial {
+  color: var(--apple-orange);
+  background: color-mix(in srgb, var(--apple-orange) 16%, transparent);
+}
+
+.tp-day-status.is-missed {
+  color: var(--apple-red);
+  background: color-mix(in srgb, var(--apple-red) 14%, transparent);
+}
+
+.tp-day-status.is-pending {
+  color: var(--text-2);
+  background: rgba(120, 120, 128, 0.14);
+}
+
+.tp-instruction-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tp-instruction-row .ios-input {
+  font-size: 13.5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.tp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-chip {
+  border: 1px solid var(--lg-border, var(--border));
+  background: var(--glass-control, var(--surface));
+  box-shadow: var(--glass-edge);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tp-chip:active {
+  opacity: 0.7;
+}
+
+.tp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tp-actions .ai-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.tp-actions .ai-btn[disabled] {
+  opacity: 0.45;
+}
+
+.tp-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+/* Training plan manage / edit dialogs */
+.tp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tp-field .ios-input {
+  font-size: 14px;
+  padding: 11px 12px;
+  border-radius: 12px;
+}
+
+.tp-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-select-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--lg-border, var(--border));
+  background: var(--glass-control, var(--surface));
+  box-shadow: var(--glass-edge);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.tp-select-chip:active {
+  transform: scale(0.96);
+}
+
+.tp-select-chip.is-selected {
+  color: #fff;
+  background: var(--apple-blue);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.tp-select-chip .tp-chip-check {
+  display: none;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.tp-select-chip.is-selected .tp-chip-check {
+  display: inline;
+}
+
+.tp-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tp-form-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tp-form-grid .ios-input {
+  padding: 10px 10px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+
+.tp-inline-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tp-inline-action .ios-btn-secondary {
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.tp-inline-action .ios-btn-secondary[disabled] {
+  opacity: 0.45;
+}
+
+.tp-inline-action .ai-field-hint {
+  margin-top: 0;
+  flex: 1;
+  min-width: 140px;
+  line-height: 1.45;
+}
+
+.tp-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.tp-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tp-edit-date {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.tp-head-right {
+  flex-shrink: 0;
+}
+
+.tp-head-edit {
+  border: 0;
+  background: transparent;
+  color: var(--apple-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tp-day-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tp-day-side .tp-day-status {
+  margin-top: 0;
+}
+
+.tp-day-edit {
+  border: 0;
+  background: transparent;
+  color: var(--apple-blue);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Opening a detail view (or its container-transform animation) must not be shifted/clipped by an active
+   pull-to-refresh offset on .main-content: cancel the transform while a detail view is visible. */
+.app-shell.detail-active .main-content,
+.app-shell.wo-detail-active .main-content,
+html.ct-animating .main-content,
+body:has(.ct-sheet-layer) .main-content {
+  transform: none !important;
+  transition: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Light / dark theme switch: a gentle circular reveal expands from the tapped
+   theme button over the previous appearance (View Transitions API).
+   --------------------------------------------------------------------------- */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+/* Theme icon buttons: keep long-press from selecting text / showing the callout. */
+:is(#sidebar-theme-btn, #mobile-theme-btn, #detail-theme-btn, #all-health-theme-btn, #pro-insights-theme-btn, #ai-view-theme-btn) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+  transform-origin: center center;
+  animation-name: theme-reveal;
+  animation-duration: var(--theme-anim-duration, 1000ms);
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  animation-fill-mode: both;
+}
+
+html[data-theme-reveal="circle"]::view-transition-new(root) {
+  animation-name: theme-reveal;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+}
+
+html[data-theme-reveal="fade"]::view-transition-new(root) {
+  animation-name: theme-fade;
+  animation-timing-function: ease-in-out;
+}
+
+html[data-theme-reveal="wipe"]::view-transition-new(root) {
+  animation-name: theme-wipe;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+}
+
+html[data-theme-reveal="zoom"]::view-transition-new(root) {
+  animation-name: theme-zoom;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@keyframes theme-reveal {
+  from { clip-path: circle(0px at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%)); }
+  to { clip-path: circle(var(--theme-reveal-r, 150vmax) at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%)); }
+}
+
+@keyframes theme-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes theme-wipe {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes theme-zoom {
+  from { opacity: 0; transform: scale(1.06); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) { animation-duration: 1ms !important; }
+}
+
+/* Theme switch motion dialog (opened by long-pressing a theme icon) */
+.tm-duration-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tm-duration-grid .tp-select-chip {
+  justify-content: center;
+  padding: 10px 8px;
+}
+
+.tm-style-list {
+  padding: 4px 6px;
+  gap: 2px;
+}
+
+.tm-style-list .glass-select-option {
+  padding: 10px 10px;
+}
+
+.tm-style-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tm-style-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 13%, transparent);
+}
+
+.tm-style-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.tm-style-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tm-style-text .glass-select-opt-main {
+  display: block;
+  font-size: 14.5px;
+}
+
+.tm-style-text .glass-select-opt-meta {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
+  word-break: break-word;
+}
+
+.tm-style-list .glass-select-option.is-selected .tm-style-icon {
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 20%, transparent);
 }
