@@ -6,7 +6,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Android-API%2031%2B%20(arm64--v8a)-3DDC84.svg" alt="Android" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Root-Required-red.svg" alt="Root Required" /></a>
-    <a href="https://github.com/CCCche/huawei-health-panel/releases/tag/v1.1.1"><img src="https://img.shields.io/badge/Release-v1.1.1-orange.svg" alt="Release v1.1.1" /></a>
+    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.2.0-orange.svg" alt="Version v1.2.0" /></a>
   </p>
 </div>
 
@@ -32,6 +32,8 @@
   - **科学睡眠与小睡 / 心电图（ECG）**：夜间睡眠分期结构、小睡汇总、ECG 心电记录与波形查看（支持拖动隐藏游标、点按显示读数），以及本地单导联波形节律识别算法（窦性心律/心动过缓/心动过速/心律不齐/疑似房早室早/疑似房颤与信号质量评估）。
   - **深度洞察（Pro Insights）**：急性/慢性训练负荷比（ACWR）、睡眠与生理指标相关性分析、有氧效率趋势等。
   - **JSON 导出**：支持将当前本地汇总数据导出查看或备份。
+  - **摘要页「AI 解读」卡片（可选，默认关闭）**：位于「准备度」下方，收起时显示图标、标题、解读总结与右侧状态提示徽标；点按进入全屏对话面板，可就健康数据继续提问（见下文）。
+  - **浏览页自定义显示**：浏览页顶栏夜间模式按钮旁（桌面端在页头右侧）的「自定义」开关，可勾选隐藏或显示准备度与洞察、健康类别各项、身体测量、华为创新研究、单日全景快照，选择保存在本机；关闭开关恢复显示全部。
 - **Liquid Glass 视觉与 ColorOS 风格容器变换动效**：
   - 首页卡片点击展开 / 收起采用基于几何测量的容器变换过渡（Container Transform），平滑对齐源卡片与详情浮层。
   - 支持底栏胶囊拖拽切换与点按直达（`v1.0.0` 已修复紧凑态底栏首次点击位移及卡片收起尾段吞事件导致的“连点两下才切页”问题）。
@@ -54,9 +56,16 @@
   - `get_ecg_records`：心电图记录状态及可选波形数据
   - `get_pro_insights`：训练负荷、睡眠关联与有氧效率分析
 
-### 3. 配套独立解密工具与工程模块
+### 3. 可选 AI 解读（默认关闭，数据只发送给你配置的服务商）
+- **摘要页「AI 解读」卡片**：位于「摘要 → 准备度」卡片下方，与其他卡片保持一致的间距与 Liquid Glass 材质。收起时显示图标 + 「AI 解读」标题、AI 解读总结，以及右侧根据解读内容生成的状态提示徽标（睡眠、恢复、训练负荷、静息心率等，分级为良好 / 留意 / 异常 / 中性）。点按展开全屏对话面板，风格与应用其他详情页一致（玻璃导航栏、玻璃卡片、液态玻璃输入栏）。
+- **像接入 MCP 服务一样与 AI 对话**：应用内 AI 与 `PanelMcpService` 共用同一套只读健康工具（`PanelMcpProtocol` 的 9 个工具），由 Kotlin 原生层执行 OpenAI 兼容的 `tools` 多轮调用回路——模型按需查询健康概览、每日摘要、单日详情、指标详情、训练、睡眠、心电图与专业洞察后再作答。生成今日解读时会预取近 30 天概览与专业洞察作为上下文，并输出结构化 JSON（总结 + 状态分级 + Markdown 详情）。对话支持流式输出、工具调用徽标与停止生成。
+- **可自定义 AI 服务商**：在「更多 → AI 解读」中管理。内置 OpenAI 兼容预设：DeepSeek、通义千问、智谱 GLM、Moonshot Kimi、豆包、硅基流动、OpenAI、Google Gemini、Ollama 本地（仅 `127.0.0.1` / `localhost` 放行明文 HTTP）以及任意自定义 OpenAI 兼容接口；支持添加多个服务商、切换当前、测试连接、编辑与删除。
+- **隐私边界**：功能默认关闭，不开启时不会发起任何外部网络请求。首次生成或提问时会弹出授权说明，明确告知将把哪些健康数据发送给哪个服务商；只有在你同意并主动点击生成或提问时才会联网；可随时在设置中撤回授权。API Key 使用独立的 AndroidKeyStore 密钥（AES-256-GCM）加密保存在应用私有目录，网页层只能看到「是否已保存」；对话与解读结果同样只保存在本机，可在设置中清除。可选的「数据更新后自动生成解读」默认关闭（最长每 30 分钟一次）。
+- AI 生成内容仅供参考，不构成医疗建议。
+
+### 4. 配套独立解密工具与工程模块
 - [`decrypt_db.py`](decrypt_db.py)：独立 Python CLI 工具，支持通过 OpenSSL `libcrypto`（`ctypes`）离线解密华为运动健康 `hihealth_003.db`（SQLCipher 4：`PBKDF2-HMAC-SHA512`、`page_size=4096`、`reserve=80`），并可选 `--recover-key` 与 `--verify-all-hmac`。
-- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server），`v1.1.1`（`versionCode = 63`）。
+- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.2.0`（`versionCode = 64`）。
 - [`android-app/offline`](android-app/offline)：轻量原生离线壳模块（Jetpack Compose + COUI-Kit + C 原生密钥恢复助推器）。
 - [`android-app/app`](android-app/app)：早期示例容器模块（已脱敏，域名与路径均为示例占位）。
 
@@ -83,7 +92,7 @@
     │   ├── build.gradle.kts
     │   └── src/
     │       ├── main/
-    │       │   ├── assets/          # Web UI (index.html, app.js, style.css, Liquid Glass, Leaflet)
+    │       │   ├── assets/          # Web UI (index.html, app.js, ai-insight.js, style.css, ai-insight.css, Liquid Glass, Leaflet)
     │       │   ├── java/xyz/orachen/health/panel/
     │       │   └── python/          # dashboard_api.py, db.py, ecg.py, health_import.py, local_panel.py, mcp_tools.py
     │       └── test/                # Kotlin 单元测试 & Python 合成数据单元测试
@@ -99,15 +108,18 @@
   - Android 12+（`minSdk = 31`，仅打包 `arm64-v8a`）
   - 如需直接从手机本机自动读取/解密华为运动健康数据库，需要已获取 **Root 权限**；无 Root 时也可在界面中手动导入已导出的明文或加密数据库文件。
 - **从源码编译 / 运行测试**：
-  - Android SDK（`compileSdk 37` / `targetSdk 36`）、Android NDK（供 `:offline` 原生模块）与 JDK 17+
+  - Android SDK（`compileSdk 37` / `targetSdk 36`）、Android NDK（`:panel` 的密钥恢复助手与 `:offline` 原生模块都要用到，推荐 NDK r28c `28.2.13676358`）与 JDK 17+
   - Python 3.12+（用于运行面板 Python 单元测试或 `decrypt_db.py`）
-  - Node.js（可选，用于 `app.js` 语法检查）
+  - Node.js（可选，用于 `app.js` / `ai-insight.js` 语法检查）
+  - NDK 查找顺序：环境变量 `ANDROID_NDK_HOME` → SDK 目录下的 `ndk/`（优先 `28.2.13676358`，否则取最新版本）。Gradle 构建脚本已支持 Linux / macOS / Windows 主机（Windows 下自动调用 `clang.exe --target=aarch64-linux-android31`）。
 
 ---
 
 ## 快速开始
 
 ### 方式一：直接安装 Release APK（推荐）
+> 说明：本仓库当前版本为 `v1.2.0`（`versionCode = 64`，含 AI 解读与浏览页自定义）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
+
 1. 下载 [Health Panel v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
 2. 在手机安装后打开 **Health Panel**：
    - 若设备已 Root 且安装有华为运动健康，点击同步即可自动定位/恢复密钥并解密导入 `hihealth_003.db`；
@@ -163,6 +175,7 @@ python3 decrypt_db.py \
 ```bash
 # 1. 前端脚本语法检查
 node --check android-app/panel/src/main/assets/static/app.js
+node --check android-app/panel/src/main/assets/static/ai-insight.js
 node --check android-app/panel/src/main/assets/static/body-anatomy.js
 
 # 2. Python 分析、睡眠/ECG 导入与只读 MCP 适配器单元测试
@@ -175,6 +188,13 @@ cd android-app
 ```
 构建产物位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`。
 
+面板的 Kotlin 单元测试（`:panel:testDebugUnitTest`）包含 AI 解读原生层的用例：SSE 流式解析、工具调用回路、解读 JSON 解析、服务商预设与 URL 归一化、OpenAI 工具定义。Windows 上构建前可先设置 `ANDROID_NDK_HOME` 指向 NDK 目录；若 Maven 访问缓慢，可用 `--init-script` 传入镜像仓库配置（无需改动仓库内构建文件）：
+
+```bash
+export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
+./gradlew --init-script /path/to/init-mirrors.gradle :panel:testDebugUnitTest :panel:assembleDebug
+```
+
 ---
 
 ## 隐私与安全声明
@@ -182,6 +202,7 @@ cd android-app
 - 本仓库**不包含**任何个人健康数据库、同步凭据、SQLCipher 密钥、真实个人域名或私人环境脚本（`.gitignore` 默认排除 `config.json`、`.state/`、`.staging/`、`*.db`、`*.sqlite`、`*.apk` 等）。
 - 数据全程在用户本地设备或离线环境解析；地图轨迹视图默认仅对显式放行的公开瓦片域名（高德 `autonavi.com`）开放请求。
 - 使用 Root 自动提权恢复本机数据库密钥时，请仅在个人可控设备上运行并妥善保管导出的明文 SQLite 与 MCP Bearer Token。
+- **AI 解读为可选功能**：默认关闭；只有在你同意并主动使用后，才由 Kotlin 原生层通过 HTTPS 将健康摘要发送给你配置的 AI 服务商（明文 HTTP 仅放行 `127.0.0.1` / `localhost`，用于本机 Ollama）。API Key 由 AndroidKeyStore 加密保存在本机，不暴露给网页层；对话记录与解读结果只保存在应用私有目录，可在设置中清除。不开启该功能时应用保持 100% 本地离线。
 
 ---
 
@@ -206,6 +227,15 @@ cd android-app
 ---
 
 ## 更新日志
+
+### `v1.2.0`（`versionCode = 64`）
+
+- **摘要页新增「AI 解读」卡片**：位于「准备度」卡片下方，与其保持统一间距；收起时显示图标、标题、解读总结与右侧状态提示徽标（睡眠 / 恢复 / 训练负荷 / 静息心率等分级）。点按展开全屏对话面板，复用应用的玻璃导航栏、玻璃卡片与液态玻璃输入栏，风格与详情页一致。
+- **对话可调用应用内只读 MCP 工具**：AI 与 `PanelMcpService` 共用同一套 9 个只读健康工具，支持多轮工具调用、流式输出、工具调用徽标与停止生成；生成今日解读时预取近 30 天概览与专业洞察，输出结构化总结、状态分级与 Markdown 详情。
+- **自定义 AI 服务商**：内置 DeepSeek、通义千问、智谱 GLM、Moonshot Kimi、豆包、硅基流动、OpenAI、Google Gemini、Ollama 本地等 OpenAI 兼容预设及自定义接口；支持多服务商切换、测试连接、编辑与删除。API Key 使用独立的 AndroidKeyStore 密钥（AES-256-GCM）加密保存在本机。
+- **隐私授权**：默认关闭；首次生成或提问时弹出授权说明，可随时在「更多 → AI 解读」中撤回；可选的「数据更新后自动生成解读」默认关闭。
+- **浏览页「自定义」开关**：位于浏览页顶栏夜间模式按钮旁（桌面端在页头右侧），可按项目隐藏或显示准备度与洞察、健康类别各项、身体测量、华为创新研究、单日全景快照，选择持久化保存；关闭开关恢复显示全部。
+- **构建**：`resolveNdkClang` 增加 Windows 主机支持（`windows-x86_64`，调用 `clang.exe --target=…`）；新增 AI 原生层 Kotlin 单元测试。
 
 ### `v1.1.1`（`versionCode = 63`，预发行）
 
