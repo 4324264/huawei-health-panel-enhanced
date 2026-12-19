@@ -579,16 +579,66 @@
     scheduleHiddenDomPrewarm();
   }
 
-  function toggleTheme() {
-    applyTheme(getTheme() === "dark" ? "light" : "dark");
+  let themeSwitchBusyUntil = 0;
+  let themeSwitchTimer = 0;
+
+  /**
+   * Switches the light / dark appearance with a soft circular reveal that expands from the tapped
+   * theme button over the previous appearance (View Transitions API), so charts, glass surfaces and
+   * cards change together as one coordinated transition instead of snapping piece by piece.
+   */
+  function switchTheme(mode, originEl = null) {
+    const theme = mode === "dark" ? "dark" : "light";
+    if (theme === getTheme()) return;
+    const root = document.documentElement;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const viewBusy = root.classList.contains("ct-animating") || Boolean(document.querySelector(".ct-sheet-layer"));
+    if (typeof document.startViewTransition !== "function" || reduced || viewBusy || performance.now() < themeSwitchBusyUntil) {
+      applyTheme(theme);
+      return;
+    }
+    let cx = window.innerWidth - 42;
+    let cy = 44;
+    if (originEl && typeof originEl.getBoundingClientRect === "function") {
+      const rect = originEl.getBoundingClientRect();
+      if (rect.width || rect.height) {
+        cx = rect.left + rect.width / 2;
+        cy = rect.top + rect.height / 2;
+      }
+    }
+    const radius = Math.ceil(Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)));
+    root.style.setProperty("--theme-reveal-x", `${Math.round(cx)}px`);
+    root.style.setProperty("--theme-reveal-y", `${Math.round(cy)}px`);
+    root.style.setProperty("--theme-reveal-r", `${radius}px`);
+    root.classList.add("theme-switching");
+    themeSwitchBusyUntil = performance.now() + 560;
+    const cleanup = () => {
+      root.classList.remove("theme-switching");
+      root.style.removeProperty("--theme-reveal-x");
+      root.style.removeProperty("--theme-reveal-y");
+      root.style.removeProperty("--theme-reveal-r");
+    };
+    clearTimeout(themeSwitchTimer);
+    const transition = document.startViewTransition(() => applyTheme(theme));
+    if (transition && transition.finished && typeof transition.finished.finally === "function") {
+      transition.finished.finally(cleanup);
+    }
+    transition?.updateCallbackDone?.catch?.(() => {});
+    themeSwitchTimer = setTimeout(() => {
+      if (performance.now() >= themeSwitchBusyUntil) cleanup();
+    }, 900);
+  }
+
+  function toggleTheme(originEl = null) {
+    switchTheme(getTheme() === "dark" ? "light" : "dark", originEl);
   }
 
   [$("sidebar-theme-btn"), $("mobile-theme-btn"), $("detail-theme-btn"), $("all-health-theme-btn"), $("pro-insights-theme-btn"), $("ai-view-theme-btn")].forEach((btn) => {
-    if (btn) btn.addEventListener("click", toggleTheme);
+    if (btn) btn.addEventListener("click", (event) => toggleTheme(event.currentTarget || btn));
   });
 
   document.querySelectorAll("#more-theme-segmented .seg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => applyTheme(btn.dataset.themeVal));
+    btn.addEventListener("click", () => switchTheme(btn.dataset.themeVal, btn));
   });
 
   // -----------------------------------------------------------------------
