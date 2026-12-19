@@ -45,7 +45,8 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="/icon.png?v=1">
   <link rel="stylesheet" href="/static/dashboard-glass.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=105">
+  <link rel="stylesheet" href="/static/style.css?v=106">
+  <link rel="stylesheet" href="/static/ai-insight.css?v=1">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
 </head>
 <body>
@@ -114,6 +115,10 @@
       </div>
       <div class="mobile-header-right">
         <span id="mobile-sync-pill" class="sync-chip"><span class="sync-dot"></span><span id="mobile-sync-text">已同步</span></span>
+        <button id="browse-custom-btn" class="liquid-pill browse-custom-btn hidden" type="button" role="switch" aria-checked="false" aria-label="自定义浏览页显示项目">
+          <span class="browse-custom-label">自定义</span>
+          <span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span>
+        </button>
         <button id="mobile-theme-btn" class="liquid-pill icon-circle-btn" type="button" aria-label="切换浅色或深色主题">
           <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
@@ -207,6 +212,8 @@
         </div>
 
         <div id="summary-readiness-card" class="ah-card readiness-min-card" role="button" tabindex="0"></div>
+
+        <div id="summary-ai-card" class="ah-card ai-insight-card interactive-card" role="button" tabindex="0" aria-label="AI 解读"></div>
 
         <div class="section-head">
           <h2>昨夜生命体征</h2>
@@ -329,6 +336,14 @@
           <div>
             <h1 class="large-title">浏览</h1>
           </div>
+          <button id="browse-custom-btn-desktop" class="liquid-pill browse-custom-btn browse-custom-desktop" type="button" role="switch" aria-checked="false" aria-label="自定义浏览页显示项目">
+            <span class="browse-custom-label">自定义</span>
+            <span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span>
+          </button>
+        </div>
+        <div id="browse-custom-status" class="browse-custom-status hidden">
+          <span>已自定义显示项目</span>
+          <button id="browse-custom-edit" class="text-link-btn" type="button">编辑</button>
         </div>
 
         <div class="card grouped-card" style="margin-bottom:14px;">
@@ -380,6 +395,20 @@
           <div id="recent-day-pills" class="h-scroll-pills"></div>
         </div>
         <div id="day-strip" class="day-metrics-grid"></div>
+
+        <dialog id="browse-custom-dialog" class="browse-custom-dialog" aria-labelledby="browse-custom-title">
+          <div class="card browse-custom-surface">
+            <div class="browse-custom-header">
+              <h2 id="browse-custom-title" class="card-title">自定义显示项目</h2>
+              <div class="browse-custom-header-actions">
+                <button id="browse-custom-showall" class="text-link-btn" type="button">全部显示</button>
+                <button id="browse-custom-done" class="text-link-btn" type="button">完成</button>
+              </div>
+            </div>
+            <div id="browse-custom-list" class="browse-custom-list"></div>
+          </div>
+        </dialog>
+        <div class="browse-custom-backdrop" aria-hidden="true"></div>
       </section>
 
       <!-- Tab 4: 更多与系统状态 -->
@@ -400,6 +429,10 @@
             <div class="settings-row settings-row-action">
               <div><div class="row-title">本地 MCP 服务</div><div class="row-sub">只读访问健康数据，默认仅本机</div></div>
               <button class="liquid-pill pill-action-btn" id="mcp-service-settings" type="button">管理</button>
+            </div>
+            <div class="settings-row settings-row-action">
+              <div><div class="row-title">AI 解读</div><div class="row-sub">读取健康摘要并对话，支持自定义 AI 服务商</div></div>
+              <button class="liquid-pill pill-action-btn" id="ai-service-settings" type="button">管理</button>
             </div>
           </div>
           <div class="card">
@@ -475,6 +508,77 @@
           <button id="more-clear-btn" class="ios-btn-danger" type="button">清除本地数据与缓存密钥</button>
         </div>
       </section>
+
+      <!-- AI 解读：全屏对话面板（位于 main 内以复用液态玻璃卡片材质与玻璃导航栏装饰） -->
+      <dialog id="ai-panel-dialog" class="ai-panel-dialog" aria-label="AI 解读">
+        <div class="ai-panel-shell">
+          <div class="detail-nav-bar ai-panel-nav">
+            <button type="button" class="liquid-pill circle-nav-btn detail-back-btn" id="ai-panel-back" aria-label="返回摘要">
+              <svg class="chev-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+              <span class="sr-only">摘要</span>
+            </button>
+            <div class="detail-nav-title">AI 解读</div>
+            <button type="button" class="liquid-pill circle-nav-btn icon-circle-btn" id="ai-panel-settings" aria-label="AI 服务商设置">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </button>
+          </div>
+          <div class="ai-panel-scroll" id="ai-panel-scroll">
+            <section id="ai-panel-insight"></section>
+            <section class="ai-chat-block">
+              <div class="ai-chat-head">
+                <h2>问问 AI</h2>
+                <span class="ai-chat-hint" id="ai-panel-provider-chip"></span>
+              </div>
+              <div id="ai-chat-messages" class="ai-chat-messages"></div>
+            </section>
+          </div>
+          <div class="ai-composer">
+            <div class="ai-composer-box liquid-glass">
+              <textarea id="ai-chat-input" class="ai-chat-input" rows="1" placeholder="问问你的健康数据…" enterkeyhint="send" aria-label="输入健康问题"></textarea>
+              <button type="button" id="ai-chat-send" class="ai-send-btn" disabled>发送</button>
+            </div>
+            <div class="ai-composer-note">AI 可通过只读工具查询本机健康数据 · 内容仅供参考，不构成医疗建议</div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- AI 解读：服务商设置 -->
+      <dialog id="ai-settings-dialog" class="glass-modal-dialog ai-modal-dialog" aria-labelledby="ai-settings-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header">
+            <h2 id="ai-settings-title" class="glass-modal-title">AI 解读设置</h2>
+            <button type="button" class="glass-modal-close-btn" id="ai-settings-done">完成</button>
+          </div>
+          <div class="ai-modal-scroll" id="ai-settings-content"></div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
+
+      <!-- AI 解读：首次使用授权 -->
+      <dialog id="ai-consent-dialog" class="glass-modal-dialog ai-modal-dialog" aria-labelledby="ai-consent-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header"><h2 id="ai-consent-title" class="glass-modal-title">启用 AI 解读</h2></div>
+          <div class="ai-modal-scroll"><p class="ai-confirm-message" id="ai-consent-text"></p></div>
+          <div class="ai-confirm-actions">
+            <button type="button" class="ai-btn ai-btn-secondary" id="ai-consent-cancel">取消</button>
+            <button type="button" class="ai-btn ai-btn-primary" id="ai-consent-agree">同意并继续</button>
+          </div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
+
+      <!-- AI 解读：确认弹窗 -->
+      <dialog id="ai-confirm-dialog" class="glass-modal-dialog ai-modal-dialog" aria-labelledby="ai-confirm-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header"><h2 id="ai-confirm-title" class="glass-modal-title">确认</h2></div>
+          <div class="ai-modal-scroll"><p class="ai-confirm-message" id="ai-confirm-text"></p></div>
+          <div class="ai-confirm-actions">
+            <button type="button" class="ai-btn ai-btn-secondary" id="ai-confirm-cancel">取消</button>
+            <button type="button" class="ai-btn ai-btn-primary" id="ai-confirm-ok">确定</button>
+          </div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
     </main>
 
     <!-- 移动端 iOS 26 悬浮液态玻璃胶囊底栏（方案 A：4 栏） -->
@@ -634,6 +738,7 @@
   <script src="/static/vendor/leaflet.js"></script>
   <script defer src="/static/dashboard-glass.js?v=15"></script>
   <script src="/static/body-anatomy.js?v=1"></script>
-  <script src="/static/app.js?v=126"></script>
+  <script src="/static/app.js?v=127"></script>
+  <script src="/static/ai-insight.js?v=1"></script>
 </body>
 </html>
