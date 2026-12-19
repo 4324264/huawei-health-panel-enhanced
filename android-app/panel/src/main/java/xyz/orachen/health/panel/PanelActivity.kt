@@ -66,6 +66,8 @@ class PanelActivity : ComponentActivity() {
     private var inProgress = false
     private var progressDialog: AlertDialog? = null
     private lateinit var backCallback: OnBackPressedCallback
+    private lateinit var ai: AiController
+    private var lastSyncRevision = -1
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) inspectSource(uri)
@@ -139,6 +141,16 @@ class PanelActivity : ComponentActivity() {
         }
         applySystemBarAppearance(isDarkUi)
         database = File(noBackupFilesDir, "panel.sqlite")
+        ai = AiController(
+            applicationContext,
+            { name, arguments -> panelPython(applicationContext).callAttr("mcp_read", database.path, name, arguments.toString()).toString() },
+        ) { event ->
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && ::web.isInitialized) {
+                    web.evaluateJavascript("window.__onAiEvent && window.__onAiEvent($event)", null)
+                }
+            }
+        }
         pendingExport = savedInstanceState?.getString("pendingGpx")
         pendingEcgExportFile = savedInstanceState?.getString("pendingEcgExportFile")
         ecgPickerLaunched = pendingEcgExportFile != null
@@ -178,7 +190,12 @@ class PanelActivity : ComponentActivity() {
         super.onStart()
         PanelSyncManager.setListener(applicationContext) { state ->
             runOnUiThread {
-                if (!isDestroyed && !isFinishing) pushSyncStateToWeb(state)
+                if (!isDestroyed && !isFinishing) {
+                    pushSyncStateToWeb(state)
+                    val dataChanged = lastSyncRevision >= 0 && state.revision > lastSyncRevision && !state.busy
+                    lastSyncRevision = state.revision
+                    if (dataChanged && ::ai.isInitialized) ai.maybeAutoUpdate(dataChanged = true)
+                }
             }
         }
         PanelSyncManager.onAppStart(applicationContext)
@@ -198,6 +215,7 @@ class PanelActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (::ai.isInitialized) ai.shutdown()
         progressDialog?.dismiss()
         if (::web.isInitialized) {
             web.removeJavascriptInterface("__panelNative")
@@ -426,6 +444,63 @@ class PanelActivity : ComponentActivity() {
                     finish()
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun aiState(): String = ai.state().toString()
+
+        @JavascriptInterface
+        fun aiSaveProvider(json: String): String = runCatching { ai.saveProvider(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun aiDeleteProvider(id: String): String = runCatching {
+            ai.deleteProvider(id)
+            JSONObject().put("ok", true)
+        }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "删除失败") }.toString()
+
+        @JavascriptInterface
+        fun aiSetActive(id: String): String = runCatching {
+            ai.setActive(id)
+            JSONObject().put("ok", true)
+        }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "设置失败") }.toString()
+
+        @JavascriptInterface
+        fun aiSetConsent(value: Boolean): String {
+            ai.setConsent(value)
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiSetAutoUpdate(value: Boolean): String {
+            ai.setAutoUpdate(value)
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiClearTranscript(): String {
+            ai.clearTranscript()
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiClearInsight(): String {
+            ai.clearInsight()
+            return """{"ok":true}"""
+        }
+
+        @JavascriptInterface
+        fun aiTest(id: String): String = runCatching { ai.testProvider(id) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "测试失败") }.toString()
+
+        @JavascriptInterface
+        fun aiStart(json: String): String = runCatching { ai.start(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun aiCancel(): String {
+            ai.cancel()
+            return """{"ok":true}"""
         }
     }
 
