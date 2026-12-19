@@ -7429,7 +7429,7 @@ html.theme-switching *::after {
 
 ::view-transition-new(root) {
   z-index: 2;
-  animation: theme-reveal 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: theme-reveal 780ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
 @keyframes theme-reveal {

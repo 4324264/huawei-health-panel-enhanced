@@ -611,7 +611,7 @@
     root.style.setProperty("--theme-reveal-y", `${Math.round(cy)}px`);
     root.style.setProperty("--theme-reveal-r", `${radius}px`);
     root.classList.add("theme-switching");
-    themeSwitchBusyUntil = performance.now() + 560;
+    themeSwitchBusyUntil = performance.now() + 820;
     const cleanup = () => {
       root.classList.remove("theme-switching");
       root.style.removeProperty("--theme-reveal-x");
@@ -626,7 +626,7 @@
     transition?.updateCallbackDone?.catch?.(() => {});
     themeSwitchTimer = setTimeout(() => {
       if (performance.now() >= themeSwitchBusyUntil) cleanup();
-    }, 900);
+    }, 1300);
   }
 
   function toggleTheme(originEl = null) {
