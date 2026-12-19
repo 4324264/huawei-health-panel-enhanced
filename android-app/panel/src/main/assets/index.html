@@ -45,7 +45,7 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="/icon.png?v=1">
   <link rel="stylesheet" href="/static/dashboard-glass.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=121">
+  <link rel="stylesheet" href="/static/style.css?v=122">
   <link rel="stylesheet" href="/static/ai-insight.css?v=4">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
 </head>
@@ -636,6 +636,18 @@
       </dialog>
       <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
 
+      <!-- 主题切换动画（长按夜间模式图标打开） -->
+      <dialog id="theme-motion-dialog" class="glass-modal-dialog ai-modal-dialog" aria-labelledby="theme-motion-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header">
+            <h2 id="theme-motion-title" class="glass-modal-title">主题切换动画</h2>
+            <button type="button" class="glass-modal-close-btn" id="theme-motion-close">完成</button>
+          </div>
+          <div class="ai-modal-scroll" id="theme-motion-content"></div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
+
       <!-- AI 解读：服务商设置 -->
       <dialog id="ai-settings-dialog" class="glass-modal-dialog ai-modal-dialog" aria-labelledby="ai-settings-title">
         <div class="glass-modal-surface">
@@ -847,7 +859,7 @@
   <script src="/static/vendor/leaflet.js"></script>
   <script defer src="/static/dashboard-glass.js?v=15"></script>
   <script src="/static/body-anatomy.js?v=1"></script>
-  <script src="/static/app.js?v=134"></script>
+  <script src="/static/app.js?v=135"></script>
   <script src="/static/ai-insight.js?v=6"></script>
   <script src="/static/training-plan.js?v=2"></script>
   <script src="/static/health-connect.js?v=2"></script>

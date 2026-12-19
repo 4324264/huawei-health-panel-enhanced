@@ -6,7 +6,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Android-API%2031%2B%20(arm64--v8a)-3DDC84.svg" alt="Android" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Root-Required-red.svg" alt="Root Required" /></a>
-    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.5.4-orange.svg" alt="Version v1.5.4" /></a>
+    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.6.0-orange.svg" alt="Version v1.6.0" /></a>
   </p>
 </div>
 
@@ -89,7 +89,7 @@
 
 ### 7. 配套独立解密工具与工程模块
 - [`decrypt_db.py`](decrypt_db.py)：独立 Python CLI 工具，支持通过 OpenSSL `libcrypto`（`ctypes`）离线解密华为运动健康 `hihealth_003.db`（SQLCipher 4：`PBKDF2-HMAC-SHA512`、`page_size=4096`、`reserve=80`），并可选 `--recover-key` 与 `--verify-all-hmac`。
-- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.5.4`（`versionCode = 73`）。
+- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.6.0`（`versionCode = 74`）。
 - [`android-app/offline`](android-app/offline)：轻量原生离线壳模块（Jetpack Compose + COUI-Kit + C 原生密钥恢复助推器）。
 - [`android-app/app`](android-app/app)：早期示例容器模块（已脱敏，域名与路径均为示例占位）。
 
@@ -142,7 +142,7 @@
 ## 快速开始
 
 ### 方式一：直接安装 Release APK（推荐）
-> 说明：本仓库当前版本为 `v1.5.4`（`versionCode = 73`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
+> 说明：本仓库当前版本为 `v1.6.0`（`versionCode = 74`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
 
 1. 下载 [Health Panel v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
 2. 在手机安装后打开 **Health Panel**：
@@ -253,6 +253,13 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ---
 
 ## 更新日志
+
+### `v1.6.0`（`versionCode = 74`）
+
+- **长按夜间模式图标设置切换动画**：长按任意画面上的太阳 / 月亮主题图标（顶栏、详情导航栏、侧栏）会打开液态玻璃「主题切换动画」面板（长按不会误触发主题切换；移动手指可取消长按）。
+  - **动画时长**：无动画 / 0.5 秒 / 0.8 秒 / 1 秒（默认）/ 1.5 秒 / 2 秒。
+  - **动画方式**：圆形扩散（从按下的按钮位置向外扩散，按视口自动计算覆盖全屏的半径）、柔和淡入（新旧外观整页交叉淡化）、自上而下（新外观从顶部向下擦除展开）、缩放淡入（新外观轻微放大并淡入）。
+  - 选择即时保存在本机（`hwh_theme_motion`）；面板内「切换并预览」会关闭面板并立即用当前设置切换主题预览效果；「无动画」时直接切换；页面容器变换期间自动跳过过渡以避免冲突。
 
 ### `v1.5.4`（`versionCode = 73`）
 

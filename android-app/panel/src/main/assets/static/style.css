@@ -7417,6 +7417,13 @@ html.theme-switching *::after {
   transition: none !important;
 }
 
+/* Theme icon buttons: keep long-press from selecting text / showing the callout. */
+:is(#sidebar-theme-btn, #mobile-theme-btn, #detail-theme-btn, #all-health-theme-btn, #pro-insights-theme-btn, #ai-view-theme-btn) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -7429,7 +7436,31 @@ html.theme-switching *::after {
 
 ::view-transition-new(root) {
   z-index: 2;
-  animation: theme-reveal 1000ms cubic-bezier(0.45, 0.05, 0.55, 0.95) both;
+  transform-origin: center center;
+  animation-name: theme-reveal;
+  animation-duration: var(--theme-anim-duration, 1000ms);
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+  animation-fill-mode: both;
+}
+
+html[data-theme-reveal="circle"]::view-transition-new(root) {
+  animation-name: theme-reveal;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+}
+
+html[data-theme-reveal="fade"]::view-transition-new(root) {
+  animation-name: theme-fade;
+  animation-timing-function: ease-in-out;
+}
+
+html[data-theme-reveal="wipe"]::view-transition-new(root) {
+  animation-name: theme-wipe;
+  animation-timing-function: cubic-bezier(0.45, 0.05, 0.55, 0.95);
+}
+
+html[data-theme-reveal="zoom"]::view-transition-new(root) {
+  animation-name: theme-zoom;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 @keyframes theme-reveal {
@@ -7437,6 +7468,91 @@ html.theme-switching *::after {
   to { clip-path: circle(var(--theme-reveal-r, 150vmax) at var(--theme-reveal-x, 50%) var(--theme-reveal-y, 50%)); }
 }
 
+@keyframes theme-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes theme-wipe {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes theme-zoom {
+  from { opacity: 0; transform: scale(1.06); }
+  to { opacity: 1; transform: scale(1); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-new(root) { animation-duration: 1ms; }
+  ::view-transition-new(root) { animation-duration: 1ms !important; }
+}
+
+/* Theme switch motion dialog (opened by long-pressing a theme icon) */
+.tm-duration-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tm-duration-grid .tp-select-chip {
+  justify-content: center;
+  padding: 10px 8px;
+}
+
+.tm-style-list {
+  padding: 4px 6px;
+  gap: 2px;
+}
+
+.tm-style-list .glass-select-option {
+  padding: 10px 10px;
+}
+
+.tm-style-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tm-style-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 13%, transparent);
+}
+
+.tm-style-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.tm-style-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tm-style-text .glass-select-opt-main {
+  display: block;
+  font-size: 14.5px;
+}
+
+.tm-style-text .glass-select-opt-meta {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
+  word-break: break-word;
+}
+
+.tm-style-list .glass-select-option.is-selected .tm-style-icon {
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 20%, transparent);
 }

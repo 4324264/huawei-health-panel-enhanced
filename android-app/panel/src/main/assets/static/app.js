@@ -579,21 +579,76 @@
     scheduleHiddenDomPrewarm();
   }
 
+  // ---- Theme switch motion (chosen by long-pressing a theme icon) --------------------------------
+  const THEME_MOTION_KEY = "hwh_theme_motion";
+  const THEME_DURATIONS = [0, 500, 800, 1000, 1500, 2000];
+  const THEME_STYLE_OPTIONS = [
+    { id: "circle", name: "圆形扩散", meta: "从按下的主题按钮位置向外扩散展开" },
+    { id: "fade", name: "柔和淡入", meta: "新旧外观整页交叉淡化" },
+    { id: "wipe", name: "自上而下", meta: "新外观从屏幕顶部向下擦除展开" },
+    { id: "zoom", name: "缩放淡入", meta: "新外观轻微放大并淡入" },
+  ];
+  const THEME_STYLE_ICONS = {
+    circle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none"/></svg>',
+    fade: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></svg>',
+    wipe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><path d="M4.5 9.5h15" opacity=".45"/><path d="M12 12.2v5"/><path d="M9.4 15l2.6 2.6 2.6-2.6"/></svg>',
+    zoom: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.5V4.5h5"/><path d="M19.5 9.5V4.5h-5"/><path d="M4.5 14.5v5h5"/><path d="M19.5 14.5v5h-5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.2" fill="currentColor" stroke="none"/></svg>',
+  };
+
+  function validThemeDuration(value) {
+    const n = Number(value);
+    return THEME_DURATIONS.includes(n) ? n : 1000;
+  }
+
+  function validThemeStyle(value) {
+    return THEME_STYLE_OPTIONS.some((item) => item.id === value) ? value : "circle";
+  }
+
+  function readThemeMotion() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(THEME_MOTION_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return { duration: validThemeDuration(raw.duration), style: validThemeStyle(raw.style) };
+      }
+    } catch (_) {}
+    return { duration: 1000, style: "circle" };
+  }
+
+  let themeMotionDraft = readThemeMotion();
+
+  function saveThemeMotion(motion) {
+    themeMotionDraft = {
+      duration: validThemeDuration(motion && motion.duration),
+      style: validThemeStyle(motion && motion.style),
+    };
+    try {
+      localStorage.setItem(THEME_MOTION_KEY, JSON.stringify(themeMotionDraft));
+    } catch (_) {}
+    return themeMotionDraft;
+  }
+
   let themeSwitchBusyUntil = 0;
   let themeSwitchTimer = 0;
 
   /**
-   * Switches the light / dark appearance with a soft circular reveal that expands from the tapped
-   * theme button over the previous appearance (View Transitions API), so charts, glass surfaces and
-   * cards change together as one coordinated transition instead of snapping piece by piece.
+   * Switches the light / dark appearance using the motion style & duration chosen in the long-press
+   * theme motion dialog. The whole page (charts, glass surfaces, cards, background) transitions as
+   * one coordinated View Transition; the backdrop is applied instantly.
    */
   function switchTheme(mode, originEl = null) {
     const theme = mode === "dark" ? "dark" : "light";
     if (theme === getTheme()) return;
     const root = document.documentElement;
+    const motion = themeMotionDraft;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const viewBusy = root.classList.contains("ct-animating") || Boolean(document.querySelector(".ct-sheet-layer"));
-    if (typeof document.startViewTransition !== "function" || reduced || viewBusy || performance.now() < themeSwitchBusyUntil) {
+    if (
+      !motion.duration ||
+      typeof document.startViewTransition !== "function" ||
+      reduced ||
+      viewBusy ||
+      performance.now() < themeSwitchBusyUntil
+    ) {
       applyTheme(theme);
       return;
     }
@@ -606,19 +661,23 @@
         cy = rect.top + rect.height / 2;
       }
     }
-    // Radius reaches the farthest screen corner (plus a small margin) so the reveal covers the whole
-    // viewport on every screen size, while the steady easing keeps the motion running for the full second.
+    // Radius reaches the farthest screen corner (plus a small margin) so the circular reveal covers the
+    // whole viewport on every screen size while the motion runs for the full chosen duration.
     const radius = Math.ceil(Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)) * 1.02 + 16);
     root.style.setProperty("--theme-reveal-x", `${Math.round(cx)}px`);
     root.style.setProperty("--theme-reveal-y", `${Math.round(cy)}px`);
     root.style.setProperty("--theme-reveal-r", `${radius}px`);
+    root.style.setProperty("--theme-anim-duration", `${motion.duration}ms`);
+    root.dataset.themeReveal = motion.style;
     root.classList.add("theme-switching");
-    themeSwitchBusyUntil = performance.now() + 1040;
+    themeSwitchBusyUntil = performance.now() + motion.duration + 60;
     const cleanup = () => {
       root.classList.remove("theme-switching");
+      root.removeAttribute("data-theme-reveal");
       root.style.removeProperty("--theme-reveal-x");
       root.style.removeProperty("--theme-reveal-y");
       root.style.removeProperty("--theme-reveal-r");
+      root.style.removeProperty("--theme-anim-duration");
     };
     clearTimeout(themeSwitchTimer);
     const transition = document.startViewTransition(() => applyTheme(theme));
@@ -628,20 +687,202 @@
     transition?.updateCallbackDone?.catch?.(() => {});
     themeSwitchTimer = setTimeout(() => {
       if (performance.now() >= themeSwitchBusyUntil) cleanup();
-    }, 1600);
+    }, motion.duration + 650);
   }
 
   function toggleTheme(originEl = null) {
     switchTheme(getTheme() === "dark" ? "light" : "dark", originEl);
   }
 
-  [$("sidebar-theme-btn"), $("mobile-theme-btn"), $("detail-theme-btn"), $("all-health-theme-btn"), $("pro-insights-theme-btn"), $("ai-view-theme-btn")].forEach((btn) => {
-    if (btn) btn.addEventListener("click", (event) => toggleTheme(event.currentTarget || btn));
+  const themeButtons = [$("sidebar-theme-btn"), $("mobile-theme-btn"), $("detail-theme-btn"), $("all-health-theme-btn"), $("pro-insights-theme-btn"), $("ai-view-theme-btn")].filter(Boolean);
+
+  themeButtons.forEach((btn) => {
+    btn.addEventListener("click", (event) => toggleTheme(event.currentTarget || btn));
   });
 
   document.querySelectorAll("#more-theme-segmented .seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTheme(btn.dataset.themeVal, btn));
   });
+
+  // ---- Long-press on a theme icon: choose animation duration & style ----------------------------
+  let themeMotionOrigin = null;
+
+  function renderThemeMotionDialog() {
+    const box = $("theme-motion-content");
+    if (!box) return;
+    const current = themeMotionDraft;
+    const durations = [
+      { value: 0, label: "无动画" },
+      { value: 500, label: "0.5 秒" },
+      { value: 800, label: "0.8 秒" },
+      { value: 1000, label: "1 秒" },
+      { value: 1500, label: "1.5 秒" },
+      { value: 2000, label: "2 秒" },
+    ];
+    const durationHint = current.duration === 0
+      ? "直接切换浅色 / 深色外观，不播放过渡动画"
+      : `切换时整页（玻璃表面、卡片、图表与背景）协调过渡 ${current.duration / 1000} 秒，背景即时到位`;
+    const styles = THEME_STYLE_OPTIONS.map((opt) => {
+      const selected = opt.id === current.style;
+      return `<button type="button" class="glass-select-option${selected ? " is-selected" : ""}" role="radio" aria-checked="${selected ? "true" : "false"}" data-tm-style="${opt.id}">
+        <span class="tm-style-left">
+          <span class="tm-style-icon" aria-hidden="true">${THEME_STYLE_ICONS[opt.id] || THEME_STYLE_ICONS.circle}</span>
+          <span class="tm-style-text">
+            <span class="glass-select-opt-main">${escapeHtml(opt.name)}</span>
+            <span class="glass-select-opt-meta">${escapeHtml(opt.meta)}</span>
+          </span>
+        </span>
+        ${selected ? '<span class="glass-select-check" aria-hidden="true">✓</span>' : ""}
+      </button>`;
+    }).join("");
+    box.innerHTML = `
+      <div class="ai-settings-section-title">动画时长</div>
+      <div class="ai-settings-card">
+        <div class="tm-duration-grid" role="radiogroup" aria-label="主题切换动画时长">
+          ${durations.map((d) => `<button type="button" class="tp-select-chip${d.value === current.duration ? " is-selected" : ""}" role="radio" aria-checked="${d.value === current.duration ? "true" : "false"}" data-tm-duration="${d.value}"><span class="tp-chip-check" aria-hidden="true">✓</span>${escapeHtml(d.label)}</button>`).join("")}
+        </div>
+        <div class="ai-field-hint" id="tm-duration-hint">${escapeHtml(durationHint)}</div>
+      </div>
+      <div class="ai-settings-section-title">动画方式</div>
+      <div class="ai-settings-card tm-style-list" role="radiogroup" aria-label="主题切换动画方式">
+        ${styles}
+      </div>
+      <div class="ai-settings-note">设置只保存在本机，随时可以长按任意画面上的太阳 / 月亮图标重新调整。动画会在页面容器变换期间自动跳过，避免与转场动画冲突。</div>
+      <div class="tp-form-actions">
+        <button type="button" class="ai-btn ai-btn-secondary" data-tm-action="preview">切换并预览</button>
+        <button type="button" class="ai-btn ai-btn-primary" data-tm-action="done">完成</button>
+      </div>`;
+  }
+
+  function openThemeMotionDialog(originEl = null) {
+    const dialog = $("theme-motion-dialog");
+    if (!dialog) return;
+    themeMotionOrigin = originEl || null;
+    themeMotionDraft = readThemeMotion();
+    renderThemeMotionDialog();
+    if (!dialog.open) {
+      dialog.showModal();
+      syncNativeBackState();
+    }
+  }
+
+  async function closeThemeMotionDialog() {
+    const dialog = $("theme-motion-dialog");
+    if (!dialog || !dialog.open || dialog.classList.contains("is-closing")) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const surface = dialog.querySelector(".glass-modal-surface");
+    dialog.classList.add("is-closing");
+    if (surface && !reduced && surface.animate) {
+      const animation = surface.animate(
+        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(12px) scale(.96)" }],
+        { duration: 200, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }
+      );
+      await animation.finished.catch(() => {});
+      animation.cancel();
+    }
+    dialog.classList.remove("is-closing");
+    if (dialog.open) dialog.close();
+    syncNativeBackState();
+  }
+
+  function onThemeMotionClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const durationBtn = target.closest("[data-tm-duration]");
+    if (durationBtn) {
+      saveThemeMotion({ duration: Number(durationBtn.dataset.tmDuration), style: themeMotionDraft.style });
+      triggerNativeHaptic("tick");
+      renderThemeMotionDialog();
+      return;
+    }
+    const styleBtn = target.closest("[data-tm-style]");
+    if (styleBtn) {
+      saveThemeMotion({ duration: themeMotionDraft.duration, style: styleBtn.dataset.tmStyle });
+      triggerNativeHaptic("tick");
+      renderThemeMotionDialog();
+      return;
+    }
+    const action = target.closest("[data-tm-action]")?.dataset.tmAction;
+    if (action === "done") {
+      triggerNativeHaptic("tick");
+      closeThemeMotionDialog();
+    } else if (action === "preview") {
+      triggerNativeHaptic("tick");
+      const origin = themeMotionOrigin;
+      closeThemeMotionDialog().then(() => {
+        setTimeout(() => toggleTheme(origin && origin.isConnected ? origin : null), 30);
+      });
+    }
+  }
+
+  function bindThemeMotionDialog() {
+    const dialog = $("theme-motion-dialog");
+    if (!dialog) return;
+    $("theme-motion-close")?.addEventListener("click", closeThemeMotionDialog);
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeThemeMotionDialog();
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) closeThemeMotionDialog();
+    });
+    dialog.addEventListener("close", () => syncNativeBackState());
+    dialog.nextElementSibling?.addEventListener("click", closeThemeMotionDialog);
+    $("theme-motion-content")?.addEventListener("click", onThemeMotionClick);
+  }
+
+  function bindThemeButtonLongPress(btn) {
+    let timer = 0;
+    let startX = 0;
+    let startY = 0;
+    let longFired = false;
+    const cancel = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+    };
+    btn.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      longFired = false;
+      startX = event.clientX;
+      startY = event.clientY;
+      cancel();
+      timer = setTimeout(() => {
+        timer = 0;
+        longFired = true;
+        triggerNativeHaptic("confirm");
+        openThemeMotionDialog(btn);
+      }, 480);
+    });
+    btn.addEventListener("pointermove", (event) => {
+      if (!timer) return;
+      if (Math.hypot(event.clientX - startX, event.clientY - startY) > 8) cancel();
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((name) => btn.addEventListener(name, cancel));
+    btn.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      cancel();
+      if (!longFired && !$("theme-motion-dialog")?.open) {
+        longFired = true;
+        openThemeMotionDialog(btn);
+      }
+    });
+    // A long press must not also toggle the theme on release.
+    btn.addEventListener(
+      "click",
+      (event) => {
+        if (!longFired) return;
+        longFired = false;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true
+    );
+  }
+
+  themeButtons.forEach(bindThemeButtonLongPress);
+  bindThemeMotionDialog();
 
   // -----------------------------------------------------------------------
   // General Helpers & API
