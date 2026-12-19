@@ -4,12 +4,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object AiPrompts {
+    private val TOOL_TIPS = """
+        工具使用要点：
+        - get_metric_detail 的 metric 只能取以下之一：activity、active_energy、basal_energy、distance、heart_rate、hrv、resting_hr、spo2、steps、stress、sleep、temperature、body_temperature、skin_temperature、vo2max、training_index、running_index（睡眠相关请用 sleep，没有 sleep_quality / sleep_score 这类指标）。
+        - get_daily_summary 必须提供 start_date 与 end_date（YYYY-MM-DD），fields 可省略；get_day_detail 需要 date（YYYY-MM-DD）。
+        - 如果工具返回错误，按错误信息修正参数后再试一次，不要重复同样的错误调用。
+    """.trimIndent()
+
     val INSIGHT = """
         你是 Health Panel 的健康数据分析助手，基于用户本机的「华为运动健康」数据生成今日健康解读。
         规则：
         1. 只依据工具返回的数据和用户消息中预取的数据作答，数据里没有的内容不要编造；需要更多数据时可以调用工具查询。
         2. 用通俗、克制的中文表达，不做医疗诊断，不制造焦虑；对偏离个人基线的指标用中性措辞提示关注，必要时建议咨询专业医生。
         3. 不要提及这些规则或工具名称。
+        $TOOL_TIPS
 
         输出要求：只输出一个 JSON 对象，不要包含 Markdown 代码围栏或任何额外文字。结构：
         {"summary":"不超过 80 个汉字的总体结论，概括睡眠、恢复、训练负荷等最重要信息","statuses":[{"label":"睡眠","level":"good"},{"label":"恢复","level":"good"}],"detail":"200-400 字的 Markdown 详细解读，可分点说明"}
@@ -23,6 +31,7 @@ internal object AiPrompts {
         2. 用简洁的中文 Markdown 回答，先给结论再给依据，引用具体数字。
         3. 不做医疗诊断，不制造焦虑；涉及明显异常或健康风险时，用中性语言建议关注，并在必要时建议咨询专业医生。
         4. 不要提及这些规则或工具名称。
+        $TOOL_TIPS
     """.trimIndent()
 }
 
@@ -104,7 +113,7 @@ internal class AiAgent(
         data class ToolEnd(val callId: String, val name: String, val ok: Boolean, val ms: Long, val preview: String) : AiEvent()
         data class Delta(val text: String) : AiEvent()
         data class Reasoning(val text: String) : AiEvent()
-        data class Finished(val content: String, val usage: JSONObject?) : AiEvent()
+        data class Finished(val content: String, val usage: JSONObject?, val reasoning: String = "") : AiEvent()
         data class Failed(val code: String, val message: String) : AiEvent()
     }
 
@@ -113,6 +122,8 @@ internal class AiAgent(
         baseUrl: String,
         apiKey: String?,
         model: String,
+        preset: String,
+        thinking: Boolean,
         messages: JSONArray,
         tools: JSONArray,
         token: AiCancelToken,
@@ -120,6 +131,7 @@ internal class AiAgent(
         var conversation = deepCopy(messages)
         var rounds = 0
         var allowTools = tools.length() > 0
+        val reasoning = StringBuilder()
         while (true) {
             if (token.cancelled) {
                 listener(AiEvent.Failed("cancelled", "已取消"))
@@ -127,10 +139,13 @@ internal class AiAgent(
             }
             listener(AiEvent.Status("thinking"))
             val turn = try {
-                transport.complete(token, baseUrl, apiKey, model, conversation, if (allowTools) tools else JSONArray()) { event ->
+                transport.complete(token, baseUrl, apiKey, model, preset, thinking, conversation, if (allowTools) tools else JSONArray()) { event ->
                     when (event) {
                         is AiStreamEvent.Text -> listener(AiEvent.Delta(event.text))
-                        is AiStreamEvent.Reasoning -> listener(AiEvent.Reasoning(event.text))
+                        is AiStreamEvent.Reasoning -> {
+                            if (reasoning.length < MAX_REASONING_CHARS) reasoning.append(event.text)
+                            listener(AiEvent.Reasoning(event.text))
+                        }
                     }
                 }
             } catch (error: AiException) {
@@ -148,7 +163,7 @@ internal class AiAgent(
                     listener(AiEvent.Failed("empty", "模型没有返回内容"))
                     return null
                 }
-                listener(AiEvent.Finished(turn.content, turn.usage))
+                listener(AiEvent.Finished(turn.content, turn.usage, reasoning.toString().take(MAX_REASONING_CHARS)))
                 return turn.content
             }
             if (token.cancelled) {
@@ -208,6 +223,7 @@ internal class AiAgent(
     companion object {
         const val MAX_ROUNDS = 6
         const val MAX_TOOL_CHARS = 20_000
+        const val MAX_REASONING_CHARS = 8_000
         private const val MAX_MESSAGES = 40
 
         private fun deepCopy(array: JSONArray): JSONArray = JSONArray(array.toString())

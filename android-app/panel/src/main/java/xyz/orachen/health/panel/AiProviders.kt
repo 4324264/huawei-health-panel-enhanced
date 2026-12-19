@@ -21,9 +21,10 @@ internal data class AiProvider(
     val baseUrl: String,
     val model: String,
     val hasKey: Boolean,
+    val thinking: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("preset", preset)
-        .put("baseUrl", baseUrl).put("model", model).put("hasKey", hasKey)
+        .put("baseUrl", baseUrl).put("model", model).put("hasKey", hasKey).put("thinking", thinking)
 }
 
 /** Encrypts provider API keys with an AndroidKeyStore key kept separate from the database key. */
@@ -84,8 +85,9 @@ internal class AiProviderStore(context: Context) {
         val baseUrl: String,
         val model: String,
         val keyEnc: String,
+        val thinking: Boolean,
     ) {
-        fun toPublic() = AiProvider(id, name, preset, baseUrl, model, keyEnc.isNotEmpty())
+        fun toPublic() = AiProvider(id, name, preset, baseUrl, model, keyEnc.isNotEmpty(), thinking)
     }
 
     @Synchronized
@@ -119,11 +121,12 @@ internal class AiProviderStore(context: Context) {
         require(model.isNotEmpty()) { "模型名称不能为空" }
         require(model.length <= 80) { "模型名称不能超过 80 个字符" }
         val offeredKey = input.optString("apiKey").trim()
+        val thinking = if (input.has("thinking")) input.optBoolean("thinking", false) else existing?.thinking ?: false
         val keyEnc = when {
             offeredKey.isNotEmpty() && offeredKey != "null" -> secrets.encrypt(offeredKey)
             else -> existing?.keyEnc.orEmpty()
         }
-        val raw = Raw(existing?.id ?: UUID.randomUUID().toString().replace("-", "").take(12), name, preset, endpoint, model, keyEnc)
+        val raw = Raw(existing?.id ?: UUID.randomUUID().toString().replace("-", "").take(12), name, preset, endpoint, model, keyEnc, thinking)
         if (index >= 0) items[index] = raw else items.add(raw)
         writeList(items)
         if (prefs.getString(KEY_ACTIVE, null).isNullOrEmpty()) prefs.edit().putString(KEY_ACTIVE, raw.id).apply()
@@ -187,7 +190,7 @@ internal class AiProviderStore(context: Context) {
             items.add(
                 Raw(
                     id, item.optString("name"), item.optString("preset"), item.optString("baseUrl"),
-                    item.optString("model"), item.optString("keyEnc"),
+                    item.optString("model"), item.optString("keyEnc"), item.optBoolean("thinking", false),
                 ),
             )
         }
@@ -199,7 +202,8 @@ internal class AiProviderStore(context: Context) {
         for (item in items) {
             array.put(
                 JSONObject().put("id", item.id).put("name", item.name).put("preset", item.preset)
-                    .put("baseUrl", item.baseUrl).put("model", item.model).put("keyEnc", item.keyEnc),
+                    .put("baseUrl", item.baseUrl).put("model", item.model).put("keyEnc", item.keyEnc)
+                    .put("thinking", item.thinking),
             )
         }
         prefs.edit().putString(KEY_PROVIDERS, array.toString()).apply()

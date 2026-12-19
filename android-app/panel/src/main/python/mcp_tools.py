@@ -58,8 +58,12 @@ def read(database, tool, args):
     if tool == "get_metric_detail":
         scope = text(args, "scope", "W")
         if scope not in {"D", "W", "M", "6M", "Y"}:
-            raise ValueError("Invalid scope")
-        return get_metric_detail(database, text(args, "metric"), scope, iso_date(args, "end_date"))
+            raise ValueError("Invalid scope: use D, W, M, 6M or Y")
+        metric = text(args, "metric").strip().lower()
+        from dashboard_api import METRIC_TITLES
+        if metric not in METRIC_TITLES:
+            raise ValueError(f"Unsupported metric type: {metric}. Supported: {', '.join(sorted(METRIC_TITLES))}")
+        return get_metric_detail(database, metric, scope, iso_date(args, "end_date"))
     if tool == "list_workouts":
         start, end = range_dates(args)
         sport = text(args, "sport") if args.get("sport") else ""
@@ -86,7 +90,7 @@ def read(database, tool, args):
             allowed = {row["name"] for row in con.execute("PRAGMA table_info(daily_summary)")}
             if fields is not None:
                 if not isinstance(fields, list) or any(type(field) is not str or field not in allowed for field in fields):
-                    raise ValueError("Invalid daily summary fields")
+                    raise ValueError(f"Invalid daily summary fields. Supported: {', '.join(sorted(allowed))}")
                 names = dict.fromkeys(["date", *fields])
                 columns = ", ".join('"' + name.replace('"', '""') + '"' for name in names)
             else:

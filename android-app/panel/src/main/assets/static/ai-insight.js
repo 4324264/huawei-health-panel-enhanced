@@ -1,4 +1,4 @@
-/* AI 解读模块：摘要页卡片、全屏对话面板（可调用本机只读 MCP 工具）、服务商设置与隐私授权。
+/* AI 解读模块：摘要页卡片、原生视图栈详情页（容器变换打开）、模型/思考模式控制、服务商设置与隐私授权。
    与原生层通过 window.__panelNative 的 ai* 桥接方法通信，事件由 window.__onAiEvent 推送。
    数据全部来自原生层与 SharedPreferences，本文件不保存任何 API Key。 */
 (() => {
@@ -29,6 +29,18 @@
     get_pro_insights: "专业洞察",
   };
   const SUGGESTIONS = ["最近睡眠质量怎么样？", "我最近的训练负荷合理吗？", "静息心率和 HRV 趋势如何？"];
+  const DEFAULT_PRESET_MODELS = {
+    deepseek: ["deepseek-flash", "deepseek-v4-pro"],
+    qwen: ["qwen-plus", "qwen-max", "qwen-turbo", "qwen-flash"],
+    zhipu: ["glm-4.5-air", "glm-4.6", "glm-4.7", "glm-5.3"],
+    kimi: ["kimi-k2-turbo-preview", "kimi-k2.5", "kimi-k2.6"],
+    doubao: [],
+    siliconflow: [],
+    openai: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5", "o4-mini"],
+    gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3-flash"],
+    ollama: [],
+    custom: [],
+  };
 
   const $ = (id) => document.getElementById(id);
 
@@ -37,11 +49,16 @@
     pending: null,
     testRequests: {},
     testResults: {},
+    modelRequests: {},
+    models: {},
+    formModelRequestId: null,
+    formModels: null,
     settingsView: "list",
     editing: null,
     draft: null,
     consentRetry: null,
     confirmAction: null,
+    modelDialogOpen: false,
   };
 
   // -------------------------------------------------------------------------
@@ -68,9 +85,32 @@
         .replace(/`([^`]+)`/g, "<code>$1</code>")
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
         .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
-    for (const raw of lines) {
-      const line = raw.replace(/\s+$/, "");
-      const heading = line.match(/^\s*(#{1,4})\s+(.*)$/);
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index].replace(/\s+$/, "");
+      if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[index + 1])) {
+        closeList();
+        const cells = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+        const header = cells(line);
+        const body = [];
+        index += 2;
+        while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+          body.push(cells(lines[index]));
+          index += 1;
+        }
+        index -= 1;
+        out.push(
+          `<div class="ai-md-table-wrap"><table class="ai-md-table"><thead><tr>${header.map((c) => `<th>${inline(escapeHtml(c))}</th>`).join("")}</tr></thead><tbody>${body
+            .map((row) => `<tr>${row.map((c) => `<td>${inline(escapeHtml(c))}</td>`).join("")}</tr>`)
+            .join("")}</tbody></table></div>`
+        );
+        continue;
+      }
+      if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+        closeList();
+        out.push('<hr class="ai-md-hr">');
+        continue;
+      }
+      const heading = line.match(/^\s*(#{1,6})\s+(.*)$/);
       const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
       const numbered = line.match(/^\s*\d+[.、)]\s+(.*)$/);
       if (heading) {
@@ -153,18 +193,35 @@
     }
   }
 
+  function normalizePreset(preset) {
+    if (!preset || typeof preset !== "object") return null;
+    const models = Array.isArray(preset.models) && preset.models.length ? preset.models : DEFAULT_PRESET_MODELS[preset.id] || [];
+    return { ...preset, models };
+  }
+
   function loadState() {
     const next = call("aiState");
     if (!next || typeof next !== "object") return false;
+    const providers = Array.isArray(next.providers)
+      ? next.providers.map((p) => ({
+          id: p.id,
+          name: p.name,
+          preset: p.preset,
+          baseUrl: p.baseUrl,
+          model: p.model,
+          hasKey: Boolean(p.hasKey),
+          thinking: Boolean(p.thinking),
+        }))
+      : [];
     state = {
-      providers: Array.isArray(next.providers) ? next.providers : [],
+      providers,
       activeId: next.activeId ?? null,
       consent: Boolean(next.consent),
       autoUpdate: Boolean(next.autoUpdate),
       busy: Boolean(next.busy),
       insight: next.insight && typeof next.insight === "object" ? next.insight : null,
       transcript: Array.isArray(next.transcript) ? next.transcript : [],
-      presets: Array.isArray(next.presets) ? next.presets : state.presets,
+      presets: Array.isArray(next.presets) ? next.presets.map(normalizePreset).filter(Boolean) : state.presets,
     };
     return true;
   }
@@ -178,14 +235,50 @@
     return state.providers.find((p) => p.id === id) || null;
   }
 
+  function presetOf(provider) {
+    if (!provider) return null;
+    return state.presets.find((p) => p.id === provider.preset) || null;
+  }
+
+  function presetModels(provider) {
+    const preset = presetOf(provider);
+    return preset && Array.isArray(preset.models) ? preset.models : [];
+  }
+
+  function thinkingHint(provider) {
+    if (!provider) return "";
+    switch (provider.preset) {
+      case "deepseek":
+      case "zhipu":
+      case "kimi":
+      case "doubao":
+        return "开启后模型会先思考再作答（thinking.type）；部分模型始终思考或无法关闭";
+      case "qwen":
+      case "siliconflow":
+        return "开启后模型会先思考再作答（enable_thinking）";
+      case "openai":
+        return "开启时附加 reasoning_effort=medium，请选择支持推理的模型";
+      case "gemini":
+      case "ollama":
+        return "开启附加 reasoning_effort=medium，关闭附加 reasoning_effort=none";
+      default:
+        return "自定义接口不附加思考参数，以服务商实际支持为准";
+    }
+  }
+
+  function isViewActive() {
+    const view = $("ai-insight-view");
+    return Boolean(view && (!view.classList.contains("hidden") || view.classList.contains("ct-sheet-layer")));
+  }
+
   // -------------------------------------------------------------------------
   // Summary card
   // -------------------------------------------------------------------------
 
-  function renderBadges(statuses) {
+  function renderBadges(statuses, limit = 6) {
     if (!Array.isArray(statuses) || !statuses.length) return "";
     return statuses
-      .slice(0, 6)
+      .slice(0, limit)
       .map((s) => {
         const meta = STATUS_META[s && s.level] || STATUS_META.info;
         return `<span class="ai-status-badge" style="color:${meta.color};background:${meta.bg}" title="${escapeHtml((s && s.label) || "")}">${meta.icon}<span>${escapeHtml((s && s.label) || "")}</span></span>`;
@@ -201,6 +294,7 @@
       return `正在查询${TOOL_LABELS[lastTool.name] || "健康数据"}…`;
     }
     if (p.status === "calling_tool") return "正在查询本机健康数据…";
+    if (p.reasoning) return p.mode === "insight" ? "正在思考并分析你的健康数据…" : "正在思考…";
     return p.mode === "insight" ? "正在分析你的健康数据…" : "正在思考…";
   }
 
@@ -212,45 +306,42 @@
     const pendingInsight = ui.pending && ui.pending.mode === "insight";
     const hasBridge = Boolean(nativeApi());
     let bodyHtml;
-    let badgesHtml = "";
-    let metaHtml = "";
-    let openLabel = "展开对话 ›";
+    let rightHtml = '<span class="hero-meta-date">展开 ›</span>';
+    let footHtml = "";
     if (!hasBridge) {
       bodyHtml = '<div class="ai-card-empty">AI 解读需要在 Health Panel App 内使用。</div>';
-      metaHtml = '<span class="ai-card-meta">未连接</span>';
-      openLabel = "";
+      rightHtml = "";
     } else if (pendingInsight) {
       bodyHtml = `<div class="ai-card-progress"><span class="ai-spinner" aria-hidden="true"></span><span>${escapeHtml(progressText())}</span></div>`;
-      metaHtml = '<span class="ai-card-meta">正在生成解读…</span>';
+      footHtml = '<span class="ai-card-meta">正在生成解读…</span>';
     } else if (insight) {
-      badgesHtml = renderBadges(insight.statuses);
       bodyHtml = `<div class="ai-card-summary">${escapeHtml(insight.summary || "")}</div>`;
+      const badges = renderBadges(insight.statuses, 4);
+      if (badges) rightHtml = `<div class="ai-card-badges">${badges}</div>`;
       const meta = [insight.provider, insight.model].filter(Boolean).map(escapeHtml).join(" · ");
-      metaHtml = `<span class="ai-card-meta">更新于 ${escapeHtml(fmtTime(insight.updatedAt))}${meta ? " · " + meta : ""}</span>`;
+      footHtml = `<span class="ai-card-meta">更新于 ${escapeHtml(fmtTime(insight.updatedAt))}${meta ? " · " + meta : ""}</span><span class="ai-card-open">查看与对话 ›</span>`;
     } else if (provider) {
-      bodyHtml = `<div class="ai-card-empty">${escapeHtml(
-        state.consent
-          ? "还没有生成今日解读。点按展开，AI 会结合本机健康数据给出解读与建议。"
-          : "展开后点击「生成今日解读」，同意授权后即可获得基于本机健康数据的解读。"
-      )}</div>`;
-      metaHtml = `<span class="ai-card-meta">${escapeHtml(provider.name)}${provider.model ? " · " + escapeHtml(provider.model) : ""}</span>`;
+      bodyHtml = `<div class="ai-card-empty">${escapeHtml(state.consent ? "还没有生成今日解读，点按查看或生成。" : "点按展开，同意授权后生成基于本机健康数据的解读。")}</div>`;
+      footHtml = `<span class="ai-card-meta">${escapeHtml(provider.name)}${provider.model ? " · " + escapeHtml(provider.model) : ""}</span>`;
     } else {
-      bodyHtml = '<div class="ai-card-empty">尚未配置 AI 服务商。点按选择主流服务商或自定义接口，即可生成健康解读。</div>';
-      metaHtml = '<span class="ai-card-meta">未配置</span>';
-      openLabel = "去设置 ›";
+      bodyHtml = '<div class="ai-card-empty">尚未配置 AI 服务商，点按选择主流服务商或自定义接口。</div>';
+      rightHtml = '<span class="hero-meta-date">去设置 ›</span>';
     }
     card.innerHTML = `
-      <div class="ai-card-head">
-        <div class="ai-card-title"><span class="ai-card-icon" aria-hidden="true">${AI_ICON}</span><span>AI 解读</span></div>
-        <div class="ai-card-badges">${badgesHtml}</div>
+      <div class="hero-top ai-card-head">
+        <span class="hero-cat" style="color:var(--apple-blue)">
+          <span class="cat-dot" style="background:rgba(0,122,255,0.14);color:var(--apple-blue)">${AI_ICON}</span>
+          AI 解读
+        </span>
+        ${rightHtml}
       </div>
       ${bodyHtml}
-      <div class="ai-card-foot">${metaHtml}<span class="ai-card-open">${openLabel}</span></div>
+      ${footHtml ? `<div class="ai-card-foot">${footHtml}</div>` : ""}
     `;
   }
 
   // -------------------------------------------------------------------------
-  // Full-screen panel
+  // AI view (native view-stack page rendered into #ai-view-body)
   // -------------------------------------------------------------------------
 
   function toolChipsHtml(tools) {
@@ -271,11 +362,51 @@
     return `<div class="ai-thinking-row"><span class="ai-spinner" aria-hidden="true"></span><span>${escapeHtml(progressText())}</span></div>`;
   }
 
-  function renderInsightBlock() {
-    const box = $("ai-panel-insight");
+  function renderControls() {
+    const box = $("ai-view-controls");
     if (!box) return;
     if (!nativeApi()) {
-      box.innerHTML = '<div class="card ai-section-card"><div class="ai-card-empty">AI 解读需要在 Health Panel App 内使用。</div></div>';
+      box.innerHTML = '<div class="card ai-controls-card"><div class="ai-card-empty">AI 解读需要在 Health Panel App 内使用。</div></div>';
+      return;
+    }
+    const provider = activeProvider();
+    if (!provider) {
+      box.innerHTML = `<div class="card ai-controls-card">
+        <div class="ai-card-empty">还没有配置 AI 服务商。选择 DeepSeek、通义千问、智谱 GLM、Kimi、OpenAI 等，或添加自定义 OpenAI 兼容接口。</div>
+        <div class="ai-insight-actions"><button type="button" class="ai-btn ai-btn-primary" data-ai-action="settings">添加 AI 服务商</button></div>
+      </div>`;
+      return;
+    }
+    const preset = presetOf(provider);
+    box.innerHTML = `<div class="card ai-controls-card">
+      <div class="settings-row ai-control-row">
+        <div class="ai-control-label">
+          <div class="row-title">AI 服务商</div>
+          <div class="row-sub">${escapeHtml(provider.name)}${preset && preset.hint ? " · " + escapeHtml(preset.hint) : ""}</div>
+        </div>
+        <button type="button" class="ios-btn-secondary" data-ai-action="settings">管理 ›</button>
+      </div>
+      <div class="settings-row ai-control-row">
+        <div class="ai-control-label">
+          <div class="row-title">模型</div>
+        </div>
+        <button type="button" class="ios-btn-secondary ai-control-model" data-ai-action="pick-model">${escapeHtml(provider.model || "选择模型")} ›</button>
+      </div>
+      <div class="settings-row ai-control-row">
+        <div class="ai-control-label">
+          <div class="row-title">思考模式</div>
+          <div class="row-sub">${escapeHtml(thinkingHint(provider))}</div>
+        </div>
+        <button type="button" class="ios-switch-btn" role="switch" aria-checked="${provider.thinking ? "true" : "false"}" aria-label="思考模式" data-ai-action="toggle-thinking"><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
+      </div>
+    </div>`;
+  }
+
+  function renderInsightBlock() {
+    const box = $("ai-view-insight");
+    if (!box) return;
+    if (!nativeApi()) {
+      box.innerHTML = "";
       return;
     }
     const insight = state.insight;
@@ -295,6 +426,7 @@
           <div class="ai-section-heading"><span class="ai-card-icon">${AI_ICON}</span>今日解读</div>
           <div class="ai-card-badges">${renderBadges(insight.statuses)}</div>
         </div>
+        ${insight.reasoning ? `<details class="ai-reasoning"><summary>思考过程</summary><div class="ai-reasoning-text">${escapeHtml(insight.reasoning)}</div></details>` : ""}
         <div class="ai-insight-detail">${renderMarkdown(insight.detail || insight.summary || "")}</div>
         <div class="ai-card-foot">
           <span class="ai-card-meta">更新于 ${escapeHtml(fmtTime(insight.updatedAt))}${meta ? " · " + meta : ""}</span>
@@ -304,20 +436,24 @@
       return;
     }
     const provider = activeProvider();
-    const message = !provider
-      ? "还没有配置 AI 服务商。前往设置选择 DeepSeek、通义千问、智谱 GLM、Kimi、OpenAI 等，或添加自定义 OpenAI 兼容接口。"
-      : state.consent
-        ? "还没有生成今日解读。AI 会读取本机健康摘要（近 30 天概览与专业洞察），给出睡眠、恢复和训练负荷方面的解读。"
-        : "生成解读前需要你同意：AI 解读会把健康数据发送给你选择的服务商。";
+    let message;
+    if (!provider) {
+      message = "还没有配置 AI 服务商。";
+    } else if (state.consent) {
+      message = "还没有生成今日解读。AI 会读取本机健康摘要（近 30 天概览与专业洞察），给出睡眠、恢复和训练负荷方面的解读。";
+    } else {
+      message = "生成解读前需要你同意：AI 解读会把健康数据发送给你选择的服务商。";
+    }
     box.innerHTML = `<div class="card ai-section-card">
       <div class="ai-section-title-row"><div class="ai-section-heading"><span class="ai-card-icon">${AI_ICON}</span>今日解读</div></div>
       <div class="ai-card-empty">${escapeHtml(message)}</div>
-      <div class="ai-insight-actions">
-        ${provider
-          ? `<button type="button" class="ai-btn ai-btn-primary" data-ai-action="generate" ${ui.pending ? "disabled" : ""}>生成今日解读</button>`
-          : `<button type="button" class="ai-btn ai-btn-primary" data-ai-action="settings">添加 AI 服务商</button>`}
-      </div>
+      ${provider ? `<div class="ai-insight-actions"><button type="button" class="ai-btn ai-btn-primary" data-ai-action="generate" ${ui.pending ? "disabled" : ""}>生成今日解读</button></div>` : ""}
     </div>`;
+  }
+
+  function assistantBubbleHtml(m) {
+    const reasoning = m.reasoning ? `<details class="ai-reasoning"><summary>思考过程</summary><div class="ai-reasoning-text">${escapeHtml(m.reasoning)}</div></details>` : "";
+    return `<div class="card ai-bubble ai-bubble-assistant">${reasoning}<div class="ai-bubble-text">${renderMarkdown(m.text || "")}</div>${toolChipsHtml(m.tools)}</div>`;
   }
 
   function renderChat() {
@@ -330,14 +466,13 @@
       if (m.role === "user") {
         parts.push(`<div class="ai-msg ai-msg-user"><div class="ai-bubble ai-bubble-user">${escapeHtml(m.text || "")}</div></div>`);
       } else if (m.role === "assistant") {
-        parts.push(
-          `<div class="ai-msg ai-msg-assistant"><div class="card ai-bubble ai-bubble-assistant"><div class="ai-bubble-text">${renderMarkdown(m.text || "")}</div>${toolChipsHtml(m.tools)}</div></div>`
-        );
+        parts.push(`<div class="ai-msg ai-msg-assistant">${assistantBubbleHtml(m)}</div>`);
       }
     }
     if (p && p.mode === "chat") {
       parts.push(`<div class="ai-msg ai-msg-user"><div class="ai-bubble ai-bubble-user">${escapeHtml(p.userText)}</div></div>`);
       parts.push(`<div class="ai-msg ai-msg-assistant"><div class="card ai-bubble ai-bubble-assistant">
+        <details class="ai-reasoning${p.reasoning ? "" : " hidden"}" id="ai-streaming-reasoning"${p.reasoning ? " open" : ""}><summary>思考过程</summary><div class="ai-reasoning-text" id="ai-streaming-reasoning-text">${escapeHtml(p.reasoning || "")}</div></details>
         <div class="ai-bubble-text is-streaming${p.streamText ? "" : " hidden"}" id="ai-streaming-text">${escapeHtml(p.streamText || "")}</div>
         <div id="ai-streaming-status">${statusRowHtml()}</div>
         ${toolChipsHtml(p.tools)}
@@ -350,21 +485,10 @@
     updateComposer();
   }
 
-  function renderPanel() {
-    const dialog = $("ai-panel-dialog");
-    if (!dialog) return;
-    const chip = $("ai-panel-provider-chip");
-    const provider = activeProvider();
-    if (chip) chip.textContent = provider ? `当前 · ${provider.name}${provider.model ? " / " + provider.model : ""}` : "未配置服务商";
-    renderInsightBlock();
-    renderChat();
-  }
-
   function updateStreamingBubble() {
     const p = ui.pending;
     if (!p || p.mode !== "chat") return;
-    const scroll = $("ai-panel-scroll");
-    const stick = scroll ? scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 180 : false;
+    const stick = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 180;
     const textEl = $("ai-streaming-text");
     if (textEl) {
       textEl.textContent = p.streamText;
@@ -372,9 +496,16 @@
     } else {
       renderChat();
     }
+    const reasoningBox = $("ai-streaming-reasoning");
+    const reasoningText = $("ai-streaming-reasoning-text");
+    if (reasoningBox && reasoningText) {
+      reasoningBox.classList.toggle("hidden", !p.reasoning);
+      if (p.reasoning) reasoningBox.open = true;
+      reasoningText.textContent = p.reasoning || "";
+    }
     const statusEl = $("ai-streaming-status");
     if (statusEl) statusEl.innerHTML = statusRowHtml();
-    if (stick && scroll) scroll.scrollTop = scroll.scrollHeight;
+    if (stick && p.streamText) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
   }
 
   function updateComposer() {
@@ -392,42 +523,234 @@
     }
   }
 
-  function scrollPanelToBottom() {
-    const scroll = $("ai-panel-scroll");
-    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  function renderAiView() {
+    const body = ensureViewSkeleton();
+    if (!body) return;
+    const chip = $("ai-panel-provider-chip");
+    const provider = activeProvider();
+    if (chip) {
+      chip.textContent = provider ? `当前 · ${provider.name}${provider.model ? " / " + provider.model : ""}${provider.thinking ? " · 思考" : ""}` : "未配置服务商";
+    }
+    renderControls();
+    renderInsightBlock();
+    renderChat();
+    updateComposer();
   }
 
-  function openPanel() {
-    const dialog = $("ai-panel-dialog");
+  function ensureViewSkeleton() {
+    const body = $("ai-view-body");
+    if (!body) return null;
+    if (body.dataset.aiSkeleton === "1") return body;
+    body.dataset.aiSkeleton = "1";
+    body.innerHTML = `
+      <div id="ai-view-controls"></div>
+      <div id="ai-view-insight"></div>
+      <div class="section-head ai-chat-section-head"><h2>问问 AI</h2><span class="card-note" id="ai-panel-provider-chip"></span></div>
+      <div id="ai-chat-messages" class="ai-chat-messages"></div>
+      <div class="ai-chat-footnote">AI 可通过只读工具查询本机健康数据 · 内容仅供参考，不构成医疗建议</div>
+      <div class="ai-view-composer">
+        <div class="ai-composer-box liquid-glass">
+          <textarea id="ai-chat-input" class="ai-chat-input" rows="1" placeholder="问问你的健康数据…" enterkeyhint="send" aria-label="输入健康问题"></textarea>
+          <button type="button" id="ai-chat-send" class="ai-send-btn" disabled>发送</button>
+        </div>
+      </div>`;
+    window.__mountGlassSurface?.(body.querySelector(".ai-composer-box"), { size: "small", radius: "pill" });
+    const send = $("ai-chat-send");
+    const input = $("ai-chat-input");
+    send?.addEventListener("click", () => {
+      if (ui.pending) cancelPending();
+      else sendChat();
+    });
+    input?.addEventListener("input", () => {
+      resizeInput();
+      updateComposer();
+    });
+    input?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        if (!ui.pending) sendChat();
+      }
+    });
+    return body;
+  }
+
+  function resizeInput() {
+    const input = $("ai-chat-input");
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(120, Math.max(36, input.scrollHeight))}px`;
+  }
+
+  function onViewClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const action = target.closest("[data-ai-action]");
+    if (action) {
+      const kind = action.dataset.aiAction;
+      if (kind === "generate" || kind === "regenerate") {
+        haptic("tick");
+        startInsight();
+      } else if (kind === "settings") {
+        openSettings("list");
+      } else if (kind === "pick-model") {
+        haptic("tick");
+        openModelPicker();
+      } else if (kind === "toggle-thinking") {
+        haptic("tick");
+        const provider = activeProvider();
+        if (provider) updateActiveProvider({ thinking: !provider.thinking });
+      }
+      return;
+    }
+    const suggestion = target.closest("[data-ai-suggest]");
+    if (suggestion) {
+      haptic("tick");
+      sendChat(suggestion.dataset.aiSuggest);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Model picker
+  // -------------------------------------------------------------------------
+
+  function candidateModels(provider) {
+    const seen = new Set();
+    const out = [];
+    const push = (model, meta) => {
+      const name = String(model || "").trim();
+      if (!name || seen.has(name)) return;
+      seen.add(name);
+      out.push({ model: name, meta });
+    };
+    push(provider.model, "当前使用");
+    const fetched = ui.models[provider.id];
+    if (fetched && fetched.list) for (const m of fetched.list) push(m, "服务商模型列表");
+    for (const m of presetModels(provider)) push(m, "预设推荐");
+    return out;
+  }
+
+  function openModelPicker() {
+    const dialog = $("ai-model-dialog");
     if (!dialog) return;
-    closeModal($("ai-settings-dialog"), ".glass-modal-surface");
-    loadState();
+    const provider = activeProvider();
+    if (!provider) {
+      openSettings("list");
+      return;
+    }
+    ui.modelDialogOpen = true;
+    if (!ui.models[provider.id]) requestModelList(provider);
+    renderModelPicker();
     if (!dialog.open) {
-      $("app-shell")?.classList.add("ai-panel-open");
       dialog.showModal();
       syncBack();
     }
-    renderPanel();
-    requestAnimationFrame(scrollPanelToBottom);
   }
 
-  async function closePanel() {
-    const dialog = $("ai-panel-dialog");
-    if (!dialog || !dialog.open || dialog.classList.contains("is-closing")) return;
-    dialog.classList.add("is-closing");
-    const shell = dialog.querySelector(".ai-panel-shell");
-    if (shell && !matchMedia("(prefers-reduced-motion: reduce)").matches && shell.animate) {
-      const animation = shell.animate(
-        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(14px) scale(.985)" }],
-        { duration: 200, easing: "ease-in", fill: "forwards" }
-      );
-      await animation.finished.catch(() => {});
-      animation.cancel();
+  function renderModelPicker() {
+    const dialog = $("ai-model-dialog");
+    const listEl = $("ai-model-list");
+    const subEl = $("ai-model-sub");
+    if (!dialog || !listEl) return;
+    const provider = activeProvider();
+    if (!provider) return;
+    const cached = ui.models[provider.id];
+    if (subEl) {
+      let sub = `${provider.name}`;
+      if (cached && cached.pending) sub += " · 正在获取模型列表…";
+      else if (cached && cached.error) sub += ` · 获取失败：${cached.error}`;
+      else if (cached && cached.list && cached.list.length) sub += ` · 已从服务商获取 ${cached.list.length} 个模型`;
+      subEl.textContent = sub;
+      subEl.classList.toggle("hidden", !sub);
     }
-    dialog.classList.remove("is-closing");
-    dialog.close();
-    $("app-shell")?.classList.remove("ai-panel-open");
-    syncBack();
+    const options = candidateModels(provider);
+    const rows = options
+      .map((opt) => {
+        const sel = opt.model === provider.model;
+        return `<button type="button" class="glass-select-option ${sel ? "is-selected" : ""}" role="option" aria-selected="${sel ? "true" : "false"}" data-model="${escapeHtml(opt.model)}">
+          <div>
+            <div class="glass-select-opt-main">${escapeHtml(opt.model)}</div>
+            <div class="glass-select-opt-meta">${escapeHtml(opt.meta)}</div>
+          </div>
+          ${sel ? '<span class="glass-select-check" aria-hidden="true">✓</span>' : ""}
+        </button>`;
+      })
+      .join("");
+    listEl.innerHTML = `${rows}
+      <button type="button" class="glass-select-option ai-model-extra" role="option" data-model-action="refresh">
+        <div><div class="glass-select-opt-main">刷新模型列表</div><div class="glass-select-opt-meta">从服务商 /models 接口获取可用模型（需要网络与有效 API Key）</div></div>
+      </button>
+      <button type="button" class="glass-select-option ai-model-extra" role="option" data-model-action="edit">
+        <div><div class="glass-select-opt-main">手动输入模型或编辑服务商…</div><div class="glass-select-opt-meta">打开服务商设置，可自由填写模型名称</div></div>
+      </button>`;
+  }
+
+  function onModelPickerClick(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const action = target.closest("[data-model-action]");
+    const dialog = $("ai-model-dialog");
+    if (action) {
+      const kind = action.dataset.modelAction;
+      if (kind === "refresh") {
+        const provider = activeProvider();
+        if (provider) requestModelList(provider);
+      } else if (kind === "edit") {
+        closeModal(dialog).then(() => {
+          const provider = activeProvider();
+          if (provider) openProviderForm(provider);
+          else openSettings("list");
+        });
+      }
+      return;
+    }
+    const option = target.closest("[data-model]");
+    if (option) {
+      const model = option.dataset.model;
+      haptic("tick");
+      const provider = activeProvider();
+      closeModal(dialog).then(() => {
+        if (provider && model) updateActiveProvider({ model });
+      });
+    }
+  }
+
+  function requestModelList(provider) {
+    const res = call("aiListModels", provider.id);
+    if (!res || !res.ok) {
+      ui.models[provider.id] = { list: [], error: (res && res.error) || "无法获取模型列表" };
+      if (ui.modelDialogOpen) renderModelPicker();
+      return;
+    }
+    ui.modelRequests[res.requestId] = provider.id;
+    ui.models[provider.id] = { list: (ui.models[provider.id] && ui.models[provider.id].list) || [], pending: true };
+    if (ui.modelDialogOpen) renderModelPicker();
+  }
+
+  function updateActiveProvider(patch) {
+    const provider = activeProvider();
+    if (!provider) {
+      openSettings("list");
+      return false;
+    }
+    const payload = {
+      id: provider.id,
+      name: provider.name,
+      preset: provider.preset,
+      baseUrl: provider.baseUrl,
+      model: patch.model != null ? patch.model : provider.model,
+      thinking: patch.thinking != null ? patch.thinking : provider.thinking,
+      apiKey: "",
+    };
+    const res = call("aiSaveProvider", JSON.stringify(payload));
+    if (!res || !res.ok) {
+      showToast((res && res.error) || "保存失败");
+      return false;
+    }
+    loadState();
+    renderCard();
+    if (isViewActive()) renderAiView();
+    if ($("ai-settings-dialog")?.open) renderSettings();
+    return true;
   }
 
   // -------------------------------------------------------------------------
@@ -458,9 +781,9 @@
       handleStartFailure(res && res.error, startInsight);
       return;
     }
-    ui.pending = { requestId: res.requestId, mode: "insight", tools: [], status: "thinking" };
+    ui.pending = { requestId: res.requestId, mode: "insight", tools: [], status: "thinking", reasoning: "" };
     renderCard();
-    if ($("ai-panel-dialog")?.open) renderPanel();
+    if (isViewActive()) renderAiView();
   }
 
   function sendChat(rawText) {
@@ -476,21 +799,17 @@
       input.value = "";
       resizeInput();
     }
-    ui.pending = { requestId: res.requestId, mode: "chat", userText: text, streamText: "", tools: [], status: "thinking" };
+    ui.pending = { requestId: res.requestId, mode: "chat", userText: text, streamText: "", reasoning: "", tools: [], status: "thinking" };
     renderCard();
-    renderPanel();
-    requestAnimationFrame(scrollPanelToBottom);
+    if (isViewActive()) renderAiView();
+    requestAnimationFrame(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
   }
 
   function cancelPending() {
     call("aiCancel");
     ui.pending = null;
     renderCard();
-    renderPanel();
-  }
-
-  function finishPending() {
-    ui.pending = null;
+    if (isViewActive()) renderAiView();
   }
 
   function handleEvent(ev) {
@@ -504,21 +823,45 @@
       }
       return;
     }
+    if (ev.type === "models") {
+      if (ui.formModelRequestId && ev.requestId === ui.formModelRequestId) {
+        ui.formModelRequestId = null;
+        const list = Array.isArray(ev.models) ? ev.models.filter((m) => typeof m === "string" && m) : [];
+        applyFormModels({ ok: Boolean(ev.ok), list, message: ev.message || "" });
+        return;
+      }
+      const id = ui.modelRequests[ev.requestId];
+      if (id) {
+        delete ui.modelRequests[ev.requestId];
+        const list = Array.isArray(ev.models) ? ev.models.filter((m) => typeof m === "string" && m) : [];
+        ui.models[id] = { list, error: ev.ok ? "" : ev.message || "获取失败" };
+        if (ui.modelDialogOpen) renderModelPicker();
+      }
+      return;
+    }
     const p = ui.pending;
     if (!p || ev.requestId !== p.requestId) return;
     switch (ev.type) {
       case "status":
         p.status = ev.status || "thinking";
         renderCard();
-        if ($("ai-panel-dialog")?.open) {
+        if (isViewActive()) {
           if (p.mode === "insight") renderInsightBlock();
           else updateStreamingBubble();
+        }
+        break;
+      case "reasoning":
+        p.reasoning = (p.reasoning || "") + (ev.text || "");
+        if (p.reasoning.length > 8000) p.reasoning = p.reasoning.slice(-8000);
+        if (isViewActive()) {
+          if (p.mode === "chat") updateStreamingBubble();
+          else renderInsightBlock();
         }
         break;
       case "tool_start":
         p.tools.push({ callId: ev.callId, name: ev.name, arguments: ev.arguments || {}, ok: null, ms: 0 });
         renderCard();
-        if ($("ai-panel-dialog")?.open) renderPanel();
+        if (isViewActive()) renderAiView();
         break;
       case "tool_end": {
         const tool = p.tools.find((t) => t.callId === ev.callId);
@@ -526,16 +869,14 @@
           tool.ok = Boolean(ev.ok);
           tool.ms = ev.ms || 0;
         }
-        if ($("ai-panel-dialog")?.open) renderPanel();
+        if (isViewActive()) renderAiView();
         break;
       }
       case "delta":
         if (p.mode === "chat") {
           p.streamText += ev.text || "";
-          updateStreamingBubble();
+          if (isViewActive()) updateStreamingBubble();
         }
-        break;
-      case "reasoning":
         break;
       case "insight":
         if (ev.insight) state.insight = ev.insight;
@@ -544,17 +885,17 @@
         if (ev.message) state.transcript.push(ev.message);
         break;
       case "done":
-        finishPending();
+        ui.pending = null;
         loadState();
         renderCard();
-        if ($("ai-panel-dialog")?.open) renderPanel();
+        if (isViewActive()) renderAiView();
         break;
       case "error":
-        finishPending();
+        ui.pending = null;
         if (ev.code !== "cancelled") showToast(ev.message || "请求失败");
         loadState();
         renderCard();
-        if ($("ai-panel-dialog")?.open) renderPanel();
+        if (isViewActive()) renderAiView();
         break;
       default:
         break;
@@ -579,9 +920,9 @@
   function agreeConsent() {
     call("aiSetConsent", true);
     loadState();
-    closeModal($("ai-consent-dialog"), ".glass-modal-surface").then(() => {
+    closeModal($("ai-consent-dialog")).then(() => {
       renderCard();
-      if ($("ai-panel-dialog")?.open) renderPanel();
+      if (isViewActive()) renderAiView();
       const retry = ui.consentRetry;
       ui.consentRetry = null;
       if (retry) retry();
@@ -592,10 +933,10 @@
   // Modal helpers
   // -------------------------------------------------------------------------
 
-  async function closeModal(dialog, surfaceSelector) {
+  async function closeModal(dialog) {
     if (!dialog || !dialog.open || dialog.classList.contains("is-closing")) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const surface = dialog.querySelector(surfaceSelector);
+    const surface = dialog.querySelector(".glass-modal-surface");
     dialog.classList.add("is-closing");
     if (surface && !reduced && surface.animate) {
       const animation = surface.animate(
@@ -607,6 +948,7 @@
     }
     dialog.classList.remove("is-closing");
     if (dialog.open) dialog.close();
+    if (dialog.id === "ai-model-dialog") ui.modelDialogOpen = false;
     syncBack();
   }
 
@@ -642,7 +984,7 @@
     const resultCls = result && !result.pending ? (result.ok ? " is-ok" : " is-error") : "";
     return `<div class="ai-provider-row">
       <div class="ai-provider-main">
-        <div class="ai-provider-name">${escapeHtml(p.name)}${active ? '<span class="ai-active-tag">当前</span>' : ""}</div>
+        <div class="ai-provider-name">${escapeHtml(p.name)}${active ? '<span class="ai-active-tag">当前</span>' : ""}${p.thinking ? '<span class="ai-active-tag ai-thinking-tag">思考</span>' : ""}</div>
         <div class="ai-provider-sub">${escapeHtml(p.model || "未填写模型")} · ${escapeHtml(shortUrl(p.baseUrl))}${p.hasKey ? "" : " · 无密钥"}</div>
         <div class="ai-provider-test${resultCls}" id="ai-test-${escapeHtml(p.id)}">${testResultHtml(p.id)}</div>
       </div>
@@ -703,9 +1045,14 @@
     `;
   }
 
+  function modelDatalistHtml(preset) {
+    const models = preset && Array.isArray(preset.models) ? preset.models : [];
+    return `<datalist id="ai-form-model-list">${models.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("")}</datalist>`;
+  }
+
   function renderProviderForm(box, title) {
     const draft = ui.draft;
-    const presets = state.presets.length ? state.presets : [{ id: "custom", name: "自定义（OpenAI 兼容）", baseUrl: "", defaultModel: "", requiresKey: false, hint: "任意 OpenAI 兼容接口地址" }];
+    const presets = state.presets.length ? state.presets : [{ id: "custom", name: "自定义（OpenAI 兼容）", baseUrl: "", defaultModel: "", requiresKey: false, hint: "任意 OpenAI 兼容接口地址", models: [] }];
     const preset = presets.find((p) => p.id === draft.preset) || presets[presets.length - 1];
     const editing = Boolean(draft.id);
     if (title) title.textContent = editing ? "编辑服务商" : "添加服务商";
@@ -734,8 +1081,24 @@
         <div class="ai-field-hint">填写官方 Base URL 即可；未包含 /chat/completions 时会自动补全。</div>
         <label class="ai-field">
           <span class="field-label">模型</span>
-          <input id="ai-form-model" class="ios-input" type="text" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称" value="${escapeHtml(draft.model || "")}">
+          <input id="ai-form-model" class="ios-input" type="text" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称" list="ai-form-model-list" value="${escapeHtml(draft.model || "")}">
         </label>
+        ${modelDatalistHtml(preset)}
+        <div class="ai-model-fetch-row">
+          <button type="button" class="ios-btn-secondary" id="ai-form-fetch-models">从云端获取模型列表</button>
+          <span class="ai-field-hint" id="ai-form-models-hint">按接口地址与 API Key 调用服务商的 /models 接口</span>
+        </div>
+        <label class="ai-field hidden" id="ai-form-model-picker-wrap">
+          <span class="field-label">可用模型</span>
+          <select id="ai-form-model-select" class="ios-input ai-select"></select>
+        </label>
+        <div class="ai-settings-row">
+          <div>
+            <div>思考模式</div>
+            <div class="row-sub">开启后模型先思考再作答；在「AI 解读」页也可随时切换</div>
+          </div>
+          <button type="button" class="ios-switch-btn" role="switch" aria-checked="${draft.thinking ? "true" : "false"}" aria-label="思考模式" id="ai-form-thinking" data-ai-draft-thinking><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
+        </div>
         <label class="ai-field">
           <span class="field-label">API Key</span>
           <input id="ai-form-apikey" class="ios-input" type="password" autocomplete="off" placeholder="${draft.hasKey ? "已保存，留空保持不变" : (preset.requiresKey === false ? "本地服务可留空" : "sk-…")}">
@@ -765,9 +1128,70 @@
       name: provider ? provider.name : preset.name,
       baseUrl: provider ? provider.baseUrl : preset.baseUrl,
       model: provider ? provider.model : preset.defaultModel || "",
+      thinking: provider ? Boolean(provider.thinking) : false,
       hasKey: provider ? Boolean(provider.hasKey) : false,
     };
+    ui.formModelRequestId = null;
+    ui.formModels = null;
     renderSettings();
+    // Editing a saved provider: fetch its model list from the cloud right away.
+    if (provider && provider.hasKey) fetchFormModels();
+  }
+
+  function setFormModelsHint(text, isError) {
+    const hint = $("ai-form-models-hint");
+    if (!hint) return;
+    hint.textContent = text || "";
+    hint.style.color = isError ? "var(--apple-red)" : "";
+  }
+
+  function fetchFormModels() {
+    if (!nativeApi()) {
+      setFormModelsHint("需要在 Health Panel App 内使用", true);
+      return;
+    }
+    const preset = $("ai-form-preset")?.value || "custom";
+    const baseUrl = $("ai-form-baseurl")?.value.trim() || "";
+    const apiKey = $("ai-form-apikey")?.value.trim() || "";
+    if (!baseUrl) {
+      setFormModelsHint("请先填写接口地址", true);
+      return;
+    }
+    const payload = { preset, baseUrl, apiKey };
+    if (ui.draft && ui.draft.id) payload.id = ui.draft.id;
+    const res = call("aiFetchModels", JSON.stringify(payload));
+    if (!res || !res.ok) {
+      setFormModelsHint((res && res.error) || "无法获取模型列表", true);
+      return;
+    }
+    ui.formModelRequestId = res.requestId;
+    ui.formModels = { pending: true, list: [] };
+    setFormModelsHint("正在从云端获取模型列表…", false);
+  }
+
+  function applyFormModels(result) {
+    ui.formModels = result;
+    if (ui.settingsView !== "edit") return;
+    const list = result.ok ? result.list : [];
+    const wrap = $("ai-form-model-picker-wrap");
+    const select = $("ai-form-model-select");
+    const input = $("ai-form-model");
+    if (!result.ok) {
+      setFormModelsHint(result.message || "获取失败", true);
+      wrap?.classList.add("hidden");
+      return;
+    }
+    setFormModelsHint(
+      list.length ? `已从云端获取 ${list.length} 个模型，可在下方直接选择` : result.message || "服务商没有返回模型",
+      !list.length
+    );
+    const datalist = $("ai-form-model-list");
+    if (datalist) datalist.innerHTML = list.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+    if (wrap && select) {
+      const current = input ? input.value.trim() : "";
+      select.innerHTML = `<option value="">选择模型…</option>${list.map((m) => `<option value="${escapeHtml(m)}" ${m === current ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}`;
+      wrap.classList.toggle("hidden", !list.length);
+    }
   }
 
   function onPresetChanged(select) {
@@ -782,8 +1206,16 @@
     if (urlEl && (!urlEl.value.trim() || (prev && urlEl.value.trim() === prev.baseUrl))) urlEl.value = next.baseUrl;
     if (modelEl && (!modelEl.value.trim() || (prev && modelEl.value.trim() === (prev.defaultModel || "")))) modelEl.value = next.defaultModel || "";
     ui.draft.preset = next.id;
+    ui.formModelRequestId = null;
+    ui.formModels = null;
+    $("ai-form-model-picker-wrap")?.classList.add("hidden");
+    setFormModelsHint("按接口地址与 API Key 调用服务商的 /models 接口", false);
     const hint = $("ai-form-preset-hint");
     if (hint) hint.textContent = next.hint || "OpenAI 兼容接口（/chat/completions）";
+    const datalist = $("ai-form-model-list");
+    if (datalist?.parentElement) {
+      datalist.outerHTML = modelDatalistHtml(next);
+    }
     const keyInput = $("ai-form-apikey");
     if (keyInput) {
       keyInput.placeholder = ui.draft.hasKey ? "已保存，留空保持不变" : next.requiresKey === false ? "本地服务可留空" : "sk-…";
@@ -796,6 +1228,7 @@
     const baseUrl = $("ai-form-baseurl")?.value.trim() || "";
     const model = $("ai-form-model")?.value.trim() || "";
     const apiKey = $("ai-form-apikey")?.value.trim() || "";
+    const thinking = Boolean(ui.draft && ui.draft.thinking);
     const errorEl = $("ai-form-error");
     if (!baseUrl) {
       if (errorEl) {
@@ -811,7 +1244,7 @@
       }
       return;
     }
-    const payload = { name: name || "AI 服务商", preset, baseUrl, model, apiKey };
+    const payload = { name: name || "AI 服务商", preset, baseUrl, model, thinking, apiKey };
     if (ui.draft && ui.draft.id) payload.id = ui.draft.id;
     const res = call("aiSaveProvider", JSON.stringify(payload));
     if (!res || !res.ok) {
@@ -827,7 +1260,7 @@
     loadState();
     renderSettings();
     renderCard();
-    if ($("ai-panel-dialog")?.open) renderPanel();
+    if (isViewActive()) renderAiView();
     showToast("服务商已保存");
     haptic("confirm");
   }
@@ -846,8 +1279,17 @@
   }
 
   function onSettingsClick(event) {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest("[data-ai-draft-thinking]")) {
+      if (ui.draft) {
+        ui.draft.thinking = !ui.draft.thinking;
+        const btn = target.closest("[data-ai-draft-thinking]");
+        btn.setAttribute("aria-checked", ui.draft.thinking ? "true" : "false");
+        haptic("tick");
+      }
+      return;
+    }
     const setting = target.closest("[data-ai-setting]");
     if (setting) {
       const key = setting.dataset.aiSetting;
@@ -858,7 +1300,7 @@
         loadState();
         renderSettings();
         renderCard();
-        if ($("ai-panel-dialog")?.open) renderPanel();
+        if (isViewActive()) renderAiView();
         haptic("tick");
       } else if (key === "autoUpdate") {
         if (!state.consent) return;
@@ -880,7 +1322,7 @@
         loadState();
         renderSettings();
         renderCard();
-        if ($("ai-panel-dialog")?.open) renderPanel();
+        if (isViewActive()) renderAiView();
         haptic("tick");
       } else if (kind === "test") {
         const res = call("aiTest", id);
@@ -897,10 +1339,11 @@
         openConfirm("删除服务商", `确定删除「${provider.name}」吗？已保存的 API Key 会一并清除。`, "删除", true, () => {
           call("aiDeleteProvider", id);
           delete ui.testResults[id];
+          delete ui.models[id];
           loadState();
           renderSettings();
           renderCard();
-          if ($("ai-panel-dialog")?.open) renderPanel();
+          if (isViewActive()) renderAiView();
           showToast("已删除");
         });
       }
@@ -910,12 +1353,17 @@
       openProviderForm(null);
       return;
     }
+    if (target.closest("#ai-form-fetch-models")) {
+      haptic("tick");
+      fetchFormModels();
+      return;
+    }
     if (target.closest("#ai-clear-insight")) {
       call("aiClearInsight");
       loadState();
       renderCard();
       renderSettings();
-      if ($("ai-panel-dialog")?.open) renderPanel();
+      if (isViewActive()) renderAiView();
       showToast("已清除解读结果");
       return;
     }
@@ -923,7 +1371,7 @@
       call("aiClearTranscript");
       loadState();
       renderSettings();
-      if ($("ai-panel-dialog")?.open) renderPanel();
+      if (isViewActive()) renderAiView();
       showToast("已清除对话记录");
       return;
     }
@@ -941,39 +1389,12 @@
 
   function onSettingsChange(event) {
     const target = event.target;
-    if (target instanceof Element && target.id === "ai-form-preset") onPresetChanged(target);
-  }
-
-  // -------------------------------------------------------------------------
-  // Panel interactions
-  // -------------------------------------------------------------------------
-
-  function onPanelClick(event) {
-    const target = event.target;
     if (!(target instanceof Element)) return;
-    const action = target.closest("[data-ai-action]");
-    if (action) {
-      const kind = action.dataset.aiAction;
-      if (kind === "generate" || kind === "regenerate") {
-        haptic("tick");
-        startInsight();
-      } else if (kind === "settings") {
-        openSettings("list");
-      }
-      return;
+    if (target.id === "ai-form-preset") onPresetChanged(target);
+    else if (target.id === "ai-form-model-select" && target.value) {
+      const input = $("ai-form-model");
+      if (input) input.value = target.value;
     }
-    const suggestion = target.closest("[data-ai-suggest]");
-    if (suggestion) {
-      haptic("tick");
-      sendChat(suggestion.dataset.aiSuggest);
-    }
-  }
-
-  function resizeInput() {
-    const input = $("ai-chat-input");
-    if (!input) return;
-    input.style.height = "auto";
-    input.style.height = `${Math.min(120, Math.max(36, input.scrollHeight))}px`;
   }
 
   // -------------------------------------------------------------------------
@@ -985,50 +1406,21 @@
     if (card) {
       card.addEventListener("click", () => {
         haptic("tick");
-        openPanel();
+        window.__openAiView?.(card);
       });
       card.addEventListener("keydown", (event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
-          openPanel();
+          window.__openAiView?.(card);
         }
       });
     }
 
-    const panel = $("ai-panel-dialog");
-    if (panel) {
-      $("ai-panel-back")?.addEventListener("click", closePanel);
-      $("ai-panel-settings")?.addEventListener("click", () => openSettings("list"));
-      panel.addEventListener("cancel", (event) => {
-        event.preventDefault();
-        closePanel();
-      });
-      panel.addEventListener("close", () => {
-        $("app-shell")?.classList.remove("ai-panel-open");
-        syncBack();
-      });
-      panel.addEventListener("click", onPanelClick);
-      const send = $("ai-chat-send");
-      const input = $("ai-chat-input");
-      send?.addEventListener("click", () => {
-        if (ui.pending) cancelPending();
-        else sendChat();
-      });
-      input?.addEventListener("input", () => {
-        resizeInput();
-        updateComposer();
-      });
-      input?.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-          event.preventDefault();
-          if (!ui.pending) sendChat();
-        }
-      });
-    }
+    $("ai-view-body")?.addEventListener("click", onViewClick);
 
     const settings = $("ai-settings-dialog");
     if (settings) {
-      $("ai-settings-done")?.addEventListener("click", () => closeModal(settings, ".glass-modal-surface"));
+      $("ai-settings-done")?.addEventListener("click", () => closeModal(settings));
       settings.addEventListener("cancel", (event) => {
         event.preventDefault();
         if (ui.settingsView === "edit") {
@@ -1037,11 +1429,11 @@
           ui.draft = null;
           renderSettings();
         } else {
-          closeModal(settings, ".glass-modal-surface");
+          closeModal(settings);
         }
       });
       settings.addEventListener("click", (event) => {
-        if (event.target === settings) closeModal(settings, ".glass-modal-surface");
+        if (event.target === settings) closeModal(settings);
       });
       settings.addEventListener("close", () => syncBack());
       $("ai-settings-content")?.addEventListener("click", onSettingsClick);
@@ -1054,54 +1446,72 @@
         ui.draft = null;
         renderSettings();
       } else {
-        closeModal(settings, ".glass-modal-surface");
+        closeModal(settings);
       }
     });
+
+    const modelDialog = $("ai-model-dialog");
+    if (modelDialog) {
+      $("ai-model-close")?.addEventListener("click", () => closeModal(modelDialog));
+      modelDialog.addEventListener("cancel", (event) => {
+        event.preventDefault();
+        closeModal(modelDialog);
+      });
+      modelDialog.addEventListener("click", (event) => {
+        if (event.target === modelDialog) closeModal(modelDialog);
+      });
+      modelDialog.addEventListener("close", () => {
+        ui.modelDialogOpen = false;
+        syncBack();
+      });
+      $("ai-model-list")?.addEventListener("click", onModelPickerClick);
+    }
+    modelDialog?.nextElementSibling?.addEventListener("click", () => closeModal(modelDialog));
 
     const consent = $("ai-consent-dialog");
     if (consent) {
       $("ai-consent-cancel")?.addEventListener("click", () => {
         ui.consentRetry = null;
-        closeModal(consent, ".glass-modal-surface");
+        closeModal(consent);
       });
       $("ai-consent-agree")?.addEventListener("click", agreeConsent);
       consent.addEventListener("cancel", (event) => {
         event.preventDefault();
         ui.consentRetry = null;
-        closeModal(consent, ".glass-modal-surface");
+        closeModal(consent);
       });
       consent.addEventListener("click", (event) => {
         if (event.target === consent) {
           ui.consentRetry = null;
-          closeModal(consent, ".glass-modal-surface");
+          closeModal(consent);
         }
       });
       consent.addEventListener("close", () => syncBack());
     }
     consent?.nextElementSibling?.addEventListener("click", () => {
       ui.consentRetry = null;
-      closeModal(consent, ".glass-modal-surface");
+      closeModal(consent);
     });
 
     const confirm = $("ai-confirm-dialog");
     if (confirm) {
-      $("ai-confirm-cancel")?.addEventListener("click", () => closeModal(confirm, ".glass-modal-surface"));
+      $("ai-confirm-cancel")?.addEventListener("click", () => closeModal(confirm));
       $("ai-confirm-ok")?.addEventListener("click", () => {
         const action = ui.confirmAction;
         ui.confirmAction = null;
-        closeModal(confirm, ".glass-modal-surface").then(() => action?.());
+        closeModal(confirm).then(() => action?.());
       });
       confirm.addEventListener("cancel", (event) => {
         event.preventDefault();
         ui.confirmAction = null;
-        closeModal(confirm, ".glass-modal-surface");
+        closeModal(confirm);
       });
       confirm.addEventListener("click", (event) => {
-        if (event.target === confirm) closeModal(confirm, ".glass-modal-surface");
+        if (event.target === confirm) closeModal(confirm);
       });
       confirm.addEventListener("close", () => syncBack());
     }
-    confirm?.nextElementSibling?.addEventListener("click", () => closeModal(confirm, ".glass-modal-surface"));
+    confirm?.nextElementSibling?.addEventListener("click", () => closeModal(confirm));
 
     $("ai-service-settings")?.addEventListener("click", () => openSettings("list"));
   }
@@ -1109,8 +1519,13 @@
   function init() {
     bindEvents();
     window.__onAiEvent = handleEvent;
+    window.__renderAiView = () => {
+      if (!loadState()) return;
+      renderAiView();
+    };
     loadState();
     renderCard();
+    ensureViewSkeleton();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

@@ -18,6 +18,8 @@ class AiAgentTest {
             baseUrl: String,
             apiKey: String?,
             model: String,
+            preset: String,
+            thinking: Boolean,
             messages: JSONArray,
             tools: JSONArray,
             onEvent: (AiStreamEvent) -> Unit,
@@ -46,7 +48,7 @@ class AiAgentTest {
         val executed = mutableListOf<Pair<String, JSONObject>>()
         val events = mutableListOf<AiAgent.AiEvent>()
         val agent = AiAgent(transport, { name, args -> executed += name to args; """{"ok":true}""" }) { events += it }
-        val result = agent.run("https://x/v1", "k", "m", baseMessages(), tools, AiCancelToken())
+        val result = agent.run("https://x/v1", "k", "m", "deepseek", true, baseMessages(), tools, AiCancelToken())
         assertEquals("最终解读", result)
         assertEquals(1, executed.size)
         assertEquals("get_health_overview", executed[0].first)
@@ -74,7 +76,7 @@ class AiAgentTest {
         )
         val events = mutableListOf<AiAgent.AiEvent>()
         val agent = AiAgent(transport, { _, _ -> throw IllegalArgumentException("Unknown tool") }) { events += it }
-        val result = agent.run("https://x/v1", null, "m", baseMessages(), tools, AiCancelToken())
+        val result = agent.run("https://x/v1", null, "m", "custom", false, baseMessages(), tools, AiCancelToken())
         assertEquals("已根据错误调整", result)
         val toolMessage = transport.requests[1].getJSONObject(3).getString("content")
         assertTrue(toolMessage.contains("工具调用失败"))
@@ -88,7 +90,7 @@ class AiAgentTest {
         } + AiTurnResult("停止后的回答", emptyList(), "stop", null)
         val transport = FakeTransport(endless)
         val agent = AiAgent(transport, { _, _ -> "{}" }) {}
-        val result = agent.run("https://x/v1", null, "m", baseMessages(), tools, AiCancelToken())
+        val result = agent.run("https://x/v1", null, "m", "custom", false, baseMessages(), tools, AiCancelToken())
         assertEquals("停止后的回答", result)
         assertEquals(AiAgent.MAX_ROUNDS + 1, transport.requests.size)
         assertEquals(1, transport.toolCounts.first())
@@ -102,7 +104,7 @@ class AiAgentTest {
         val transport = FakeTransport(listOf(AiTurnResult("x", emptyList(), "stop", null)))
         val events = mutableListOf<AiAgent.AiEvent>()
         val agent = AiAgent(transport, { _, _ -> "{}" }) { events += it }
-        assertNull(agent.run("https://x/v1", null, "m", baseMessages(), tools, token))
+        assertNull(agent.run("https://x/v1", null, "m", "custom", false, baseMessages(), tools, token))
         assertTrue(transport.requests.isEmpty())
         assertTrue(events.any { it is AiAgent.AiEvent.Failed && it.code == "cancelled" })
     }
@@ -110,13 +112,13 @@ class AiAgentTest {
     @Test fun transportErrorsBecomeFailedEvents() {
         val transport = object : AiTransport {
             override fun complete(
-                token: AiCancelToken, baseUrl: String, apiKey: String?, model: String,
+                token: AiCancelToken, baseUrl: String, apiKey: String?, model: String, preset: String, thinking: Boolean,
                 messages: JSONArray, tools: JSONArray, onEvent: (AiStreamEvent) -> Unit,
             ): AiTurnResult = throw AiException("http_401", "API Key 无效或没有权限")
         }
         val events = mutableListOf<AiAgent.AiEvent>()
         val agent = AiAgent(transport, { _, _ -> "{}" }) { events += it }
-        assertNull(agent.run("https://x/v1", null, "m", baseMessages(), tools, AiCancelToken()))
+        assertNull(agent.run("https://x/v1", null, "m", "custom", false, baseMessages(), tools, AiCancelToken()))
         assertTrue(events.any { it is AiAgent.AiEvent.Failed && it.code == "http_401" })
     }
 
@@ -124,7 +126,7 @@ class AiAgentTest {
         val transport = FakeTransport(listOf(AiTurnResult("", emptyList(), "stop", null)))
         val events = mutableListOf<AiAgent.AiEvent>()
         val agent = AiAgent(transport, { _, _ -> "{}" }) { events += it }
-        assertNull(agent.run("https://x/v1", null, "m", baseMessages(), tools, AiCancelToken()))
+        assertNull(agent.run("https://x/v1", null, "m", "custom", false, baseMessages(), tools, AiCancelToken()))
         assertTrue(events.any { it is AiAgent.AiEvent.Failed && it.code == "empty" })
     }
 

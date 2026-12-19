@@ -73,7 +73,7 @@ internal class AiController(
             val started = System.nanoTime()
             val result = try {
                 val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "请只回复 OK"))
-                val turn = transport.complete(AiCancelToken(), provider.baseUrl, key, provider.model, messages, JSONArray()) {}
+                val turn = transport.complete(AiCancelToken(), provider.baseUrl, key, provider.model, provider.preset, false, messages, JSONArray()) {}
                 val latency = (System.nanoTime() - started) / 1_000_000
                 JSONObject().put("type", "test").put("requestId", requestId).put("ok", true)
                     .put("message", "连接正常").put("latencyMs", latency).put("model", provider.model)
@@ -87,6 +87,87 @@ internal class AiController(
             emitSafely(result)
         }
         return JSONObject().put("ok", true).put("requestId", requestId)
+    }
+
+    /** Fetches the provider's OpenAI-compatible `GET /models` list for the saved-provider model picker. */
+    fun listModels(id: String): JSONObject {
+        val provider = store.list().firstOrNull { it.id == id }
+            ?: return JSONObject().put("ok", false).put("error", "服务商不存在")
+        return fetchModels(
+            JSONObject().put("id", provider.id).put("baseUrl", provider.baseUrl).put("preset", provider.preset),
+        )
+    }
+
+    /**
+     * Fetches `GET .../models` for a provider draft as well: baseUrl comes from the form and an
+     * unsaved API Key may be passed directly; an empty key falls back to the stored one (by id).
+     */
+    fun fetchModels(input: JSONObject): JSONObject {
+        val baseUrl = input.optString("baseUrl").trim()
+        val id = input.optString("id").trim()
+        val offeredKey = input.optString("apiKey").trim()
+        val key = when {
+            offeredKey.isNotEmpty() && offeredKey != "null" -> offeredKey
+            id.isNotEmpty() && id != "null" -> store.keyFor(id)
+            else -> null
+        }
+        val url = try {
+            AiPresets.modelsUrl(baseUrl)
+        } catch (error: IllegalArgumentException) {
+            return JSONObject().put("ok", false).put("error", error.message ?: "接口地址不正确")
+        }
+        val requestId = "m" + synchronized(this) { ++sequence }
+        testExecutor.execute {
+            var event: JSONObject
+            try {
+                val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("Accept", "application/json")
+                    if (!key.isNullOrEmpty()) setRequestProperty("Authorization", "Bearer $key")
+                }
+                try {
+                    val status = connection.responseCode
+                    val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    event = if (status in 200..299) {
+                        val models = parseModelIds(body)
+                        JSONObject().put("ok", true).put("models", JSONArray(models))
+                            .put("message", if (models.isEmpty()) "服务商没有返回模型" else "")
+                    } else {
+                        JSONObject().put("ok", false).put("models", JSONArray()).put("message", AiSse.describeError(status, body))
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (error: Exception) {
+                event = JSONObject().put("ok", false).put("models", JSONArray()).put("message", error.message ?: "无法获取模型列表")
+            }
+            event.put("type", "models").put("requestId", requestId)
+            emitSafely(event)
+        }
+        return JSONObject().put("ok", true).put("requestId", requestId)
+    }
+
+    private fun parseModelIds(body: String): List<String> {
+        val out = LinkedHashSet<String>()
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+        root.optJSONArray("data")?.let { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val idText = item.optString("id").ifEmpty { item.optString("name") }
+                if (idText.isNotEmpty() && idText != "null") out.add(idText)
+            }
+        }
+        root.optJSONArray("models")?.let { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val name = item.optString("name").ifEmpty { item.optString("model") }
+                if (name.isNotEmpty() && name != "null") out.add(name)
+            }
+        }
+        return out.take(300)
     }
 
     fun start(input: JSONObject): JSONObject {
@@ -159,12 +240,17 @@ internal class AiController(
     private fun runInsight(requestId: String, provider: AiProvider, key: String?, startedAt: Long) {
         val token = currentToken ?: return
         var usage: JSONObject? = null
+        var reasoning = ""
         try {
-            val content = runAgent(requestId, provider, key, buildInsightMessages(), token, onFinished = { usage = it })
+            val content = runAgent(requestId, provider, key, buildInsightMessages(), token, onFinished = { text, u ->
+                reasoning = text
+                usage = u
+            })
             if (content != null) {
                 val insight = AiInsightParser.parse(content)
                     .put("provider", provider.name).put("model", provider.model)
                     .put("updatedAt", System.currentTimeMillis())
+                if (reasoning.isNotEmpty()) insight.put("reasoning", reasoning.take(4000))
                 store.saveInsight(insight)
                 emitSafely(JSONObject().put("type", "insight").put("requestId", requestId).put("insight", insight))
                 emitDone(requestId, usage, startedAt)
@@ -179,6 +265,7 @@ internal class AiController(
     private fun runChat(requestId: String, provider: AiProvider, key: String?, text: String, startedAt: Long) {
         val token = currentToken ?: return
         var usage: JSONObject? = null
+        var reasoning = ""
         var content: String? = null
         val usedTools = JSONArray()
         val pendingTools = HashMap<String, JSONObject>()
@@ -198,12 +285,16 @@ internal class AiController(
                 onToolEnd = { event ->
                     pendingTools.remove(event.callId)?.put("ok", event.ok)?.put("ms", event.ms)
                 },
-                onFinished = { usage = it },
+                onFinished = { textReasoning, u ->
+                    reasoning = textReasoning
+                    usage = u
+                },
             )
             if (content != null) {
                 val updated = store.transcript()
                 val message = JSONObject().put("role", "assistant").put("text", content).put("tools", usedTools)
                     .put("ts", System.currentTimeMillis())
+                if (reasoning.isNotEmpty()) message.put("reasoning", reasoning.take(4000))
                 updated.put(message)
                 store.saveTranscript(updated)
                 emitSafely(JSONObject().put("type", "message").put("requestId", requestId).put("message", message))
@@ -224,7 +315,7 @@ internal class AiController(
         token: AiCancelToken,
         onToolStart: (AiAgent.AiEvent.ToolStart) -> Unit = {},
         onToolEnd: (AiAgent.AiEvent.ToolEnd) -> Unit = {},
-        onFinished: (JSONObject?) -> Unit = {},
+        onFinished: (String, JSONObject?) -> Unit = { _, _ -> },
     ): String? {
         val agent = AiAgent(transport, toolExecutor) { event ->
             when (event) {
@@ -249,12 +340,12 @@ internal class AiController(
                     emitSafely(JSONObject().put("type", "delta").put("requestId", requestId).put("text", event.text))
                 is AiAgent.AiEvent.Reasoning ->
                     emitSafely(JSONObject().put("type", "reasoning").put("requestId", requestId).put("text", event.text))
-                is AiAgent.AiEvent.Finished -> onFinished(event.usage)
+                is AiAgent.AiEvent.Finished -> onFinished(event.reasoning, event.usage)
                 is AiAgent.AiEvent.Failed ->
                     emitSafely(JSONObject().put("type", "error").put("requestId", requestId).put("code", event.code).put("message", event.message))
             }
         }
-        return agent.run(provider.baseUrl, key, provider.model, messages, tools, token)
+        return agent.run(provider.baseUrl, key, provider.model, provider.preset, provider.thinking, messages, tools, token)
     }
 
     private fun buildInsightMessages(): JSONArray {
