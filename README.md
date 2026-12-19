@@ -6,7 +6,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Android-API%2031%2B%20(arm64--v8a)-3DDC84.svg" alt="Android" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Root-Required-red.svg" alt="Root Required" /></a>
-    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.5.2-orange.svg" alt="Version v1.5.2" /></a>
+    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.5.3-orange.svg" alt="Version v1.5.3" /></a>
   </p>
 </div>
 
@@ -89,7 +89,7 @@
 
 ### 7. 配套独立解密工具与工程模块
 - [`decrypt_db.py`](decrypt_db.py)：独立 Python CLI 工具，支持通过 OpenSSL `libcrypto`（`ctypes`）离线解密华为运动健康 `hihealth_003.db`（SQLCipher 4：`PBKDF2-HMAC-SHA512`、`page_size=4096`、`reserve=80`），并可选 `--recover-key` 与 `--verify-all-hmac`。
-- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.5.2`（`versionCode = 71`）。
+- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.5.3`（`versionCode = 72`）。
 - [`android-app/offline`](android-app/offline)：轻量原生离线壳模块（Jetpack Compose + COUI-Kit + C 原生密钥恢复助推器）。
 - [`android-app/app`](android-app/app)：早期示例容器模块（已脱敏，域名与路径均为示例占位）。
 
@@ -142,7 +142,7 @@
 ## 快速开始
 
 ### 方式一：直接安装 Release APK（推荐）
-> 说明：本仓库当前版本为 `v1.5.2`（`versionCode = 71`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
+> 说明：本仓库当前版本为 `v1.5.3`（`versionCode = 72`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
 
 1. 下载 [Health Panel v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
 2. 在手机安装后打开 **Health Panel**：
@@ -253,6 +253,10 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ---
 
 ## 更新日志
+
+### `v1.5.3`（`versionCode = 72`）
+
+- **主题切换动画时长**：圆形揭示动画时长调整为 **1 秒**（`1000ms`，缓动曲线保持 `cubic-bezier(0.22, 0.61, 0.36, 1)`），并同步调整防连点与兜底清理计时。
 
 ### `v1.5.2`（`versionCode = 71`）
 
