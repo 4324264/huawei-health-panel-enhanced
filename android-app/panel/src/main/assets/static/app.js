@@ -10201,8 +10201,8 @@
       dialog,
       surface,
       ".glass-modal-backdrop",
-      { opacity: 0, transform: "translateY(10px) scale(.97)" },
-      180,
+      { opacity: 0, transform: "translateY(12px) scale(.96)" },
+      200,
       false
     );
     dialog.classList.remove("is-closing");

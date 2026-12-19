@@ -29,18 +29,7 @@
     get_pro_insights: "专业洞察",
   };
   const SUGGESTIONS = ["最近睡眠质量怎么样？", "我最近的训练负荷合理吗？", "静息心率和 HRV 趋势如何？"];
-  const DEFAULT_PRESET_MODELS = {
-    deepseek: ["deepseek-flash", "deepseek-v4-pro"],
-    qwen: ["qwen-plus", "qwen-max", "qwen-turbo", "qwen-flash"],
-    zhipu: ["glm-4.5-air", "glm-4.6", "glm-4.7", "glm-5.3"],
-    kimi: ["kimi-k2-turbo-preview", "kimi-k2.5", "kimi-k2.6"],
-    doubao: [],
-    siliconflow: [],
-    openai: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5", "o4-mini"],
-    gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3-flash"],
-    ollama: [],
-    custom: [],
-  };
+  const CHEV_ICON = '<svg class="glass-select-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
 
   const $ = (id) => document.getElementById(id);
 
@@ -58,7 +47,8 @@
     draft: null,
     consentRetry: null,
     confirmAction: null,
-    modelDialogOpen: false,
+    picker: null,
+    pickerOpen: false,
   };
 
   // -------------------------------------------------------------------------
@@ -193,12 +183,6 @@
     }
   }
 
-  function normalizePreset(preset) {
-    if (!preset || typeof preset !== "object") return null;
-    const models = Array.isArray(preset.models) && preset.models.length ? preset.models : DEFAULT_PRESET_MODELS[preset.id] || [];
-    return { ...preset, models };
-  }
-
   function loadState() {
     const next = call("aiState");
     if (!next || typeof next !== "object") return false;
@@ -221,7 +205,8 @@
       busy: Boolean(next.busy),
       insight: next.insight && typeof next.insight === "object" ? next.insight : null,
       transcript: Array.isArray(next.transcript) ? next.transcript : [],
-      presets: Array.isArray(next.presets) ? next.presets.map(normalizePreset).filter(Boolean) : state.presets,
+      // Presets only carry the service type (name, base URL, key hint). Model lists always come from the cloud.
+      presets: Array.isArray(next.presets) ? next.presets.filter((p) => p && typeof p === "object").map((p) => ({ ...p })) : state.presets,
     };
     return true;
   }
@@ -238,11 +223,6 @@
   function presetOf(provider) {
     if (!provider) return null;
     return state.presets.find((p) => p.id === provider.preset) || null;
-  }
-
-  function presetModels(provider) {
-    const preset = presetOf(provider);
-    return preset && Array.isArray(preset.models) ? preset.models : [];
   }
 
   function thinkingHint(provider) {
@@ -362,44 +342,28 @@
     return `<div class="ai-thinking-row"><span class="ai-spinner" aria-hidden="true"></span><span>${escapeHtml(progressText())}</span></div>`;
   }
 
-  function renderControls() {
-    const box = $("ai-view-controls");
-    if (!box) return;
-    if (!nativeApi()) {
-      box.innerHTML = '<div class="card ai-controls-card"><div class="ai-card-empty">AI 解读需要在 Health Panel App 内使用。</div></div>';
-      return;
-    }
+  function renderHeaderMeta() {
+    const subline = $("ai-view-subline");
+    const text = $("ai-view-subline-text");
     const provider = activeProvider();
-    if (!provider) {
-      box.innerHTML = `<div class="card ai-controls-card">
-        <div class="ai-card-empty">还没有配置 AI 服务商。选择 DeepSeek、通义千问、智谱 GLM、Kimi、OpenAI 等，或添加自定义 OpenAI 兼容接口。</div>
-        <div class="ai-insight-actions"><button type="button" class="ai-btn ai-btn-primary" data-ai-action="settings">添加 AI 服务商</button></div>
-      </div>`;
-      return;
+    if (subline && text) {
+      if (!nativeApi()) {
+        subline.classList.add("hidden");
+      } else {
+        subline.classList.remove("hidden");
+        const label = provider
+          ? `${provider.name} · ${provider.model || "未选择模型"} · 思考模式${provider.thinking ? "开" : "关"}`
+          : "未配置服务商 · 点击添加";
+        text.textContent = label;
+        subline.setAttribute("aria-label", provider ? "切换模型、思考模式或管理服务商" : "添加 AI 服务商");
+      }
     }
-    const preset = presetOf(provider);
-    box.innerHTML = `<div class="card ai-controls-card">
-      <div class="settings-row ai-control-row">
-        <div class="ai-control-label">
-          <div class="row-title">AI 服务商</div>
-          <div class="row-sub">${escapeHtml(provider.name)}${preset && preset.hint ? " · " + escapeHtml(preset.hint) : ""}</div>
-        </div>
-        <button type="button" class="ios-btn-secondary" data-ai-action="settings">管理 ›</button>
-      </div>
-      <div class="settings-row ai-control-row">
-        <div class="ai-control-label">
-          <div class="row-title">模型</div>
-        </div>
-        <button type="button" class="ios-btn-secondary ai-control-model" data-ai-action="pick-model">${escapeHtml(provider.model || "选择模型")} ›</button>
-      </div>
-      <div class="settings-row ai-control-row">
-        <div class="ai-control-label">
-          <div class="row-title">思考模式</div>
-          <div class="row-sub">${escapeHtml(thinkingHint(provider))}</div>
-        </div>
-        <button type="button" class="ios-switch-btn" role="switch" aria-checked="${provider.thinking ? "true" : "false"}" aria-label="思考模式" data-ai-action="toggle-thinking"><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
-      </div>
-    </div>`;
+    const think = $("ai-composer-thinking");
+    if (think) {
+      think.setAttribute("aria-checked", provider && provider.thinking ? "true" : "false");
+      think.disabled = !provider;
+      think.classList.toggle("hidden", !nativeApi());
+    }
   }
 
   function renderInsightBlock() {
@@ -526,12 +490,7 @@
   function renderAiView() {
     const body = ensureViewSkeleton();
     if (!body) return;
-    const chip = $("ai-panel-provider-chip");
-    const provider = activeProvider();
-    if (chip) {
-      chip.textContent = provider ? `当前 · ${provider.name}${provider.model ? " / " + provider.model : ""}${provider.thinking ? " · 思考" : ""}` : "未配置服务商";
-    }
-    renderControls();
+    renderHeaderMeta();
     renderInsightBlock();
     renderChat();
     updateComposer();
@@ -543,18 +502,25 @@
     if (body.dataset.aiSkeleton === "1") return body;
     body.dataset.aiSkeleton = "1";
     body.innerHTML = `
-      <div id="ai-view-controls"></div>
       <div id="ai-view-insight"></div>
-      <div class="section-head ai-chat-section-head"><h2>问问 AI</h2><span class="card-note" id="ai-panel-provider-chip"></span></div>
+      <div class="section-head ai-chat-section-head"><h2>问问 AI</h2></div>
       <div id="ai-chat-messages" class="ai-chat-messages"></div>
       <div class="ai-chat-footnote">AI 可通过只读工具查询本机健康数据 · 内容仅供参考，不构成医疗建议</div>
       <div class="ai-view-composer">
         <div class="ai-composer-box liquid-glass">
-          <textarea id="ai-chat-input" class="ai-chat-input" rows="1" placeholder="问问你的健康数据…" enterkeyhint="send" aria-label="输入健康问题"></textarea>
-          <button type="button" id="ai-chat-send" class="ai-send-btn" disabled>发送</button>
+          <div class="ai-composer-row">
+            <textarea id="ai-chat-input" class="ai-chat-input" rows="1" placeholder="问问你的健康数据…" enterkeyhint="send" aria-label="输入健康问题"></textarea>
+            <button type="button" id="ai-chat-send" class="ai-send-btn" disabled>发送</button>
+          </div>
+          <div class="ai-composer-bar">
+            <button type="button" class="ai-think-toggle" role="switch" aria-checked="false" aria-label="思考模式" id="ai-composer-thinking" data-ai-action="toggle-thinking">
+              <span class="ai-think-name">思考模式</span>
+              <span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span>
+            </button>
+          </div>
         </div>
       </div>`;
-    window.__mountGlassSurface?.(body.querySelector(".ai-composer-box"), { size: "small", radius: "pill" });
+    window.__mountGlassSurface?.(body.querySelector(".ai-composer-box"), { size: "small", radius: 28 });
     const send = $("ai-chat-send");
     const input = $("ai-chat-input");
     send?.addEventListener("click", () => {
@@ -594,7 +560,7 @@
         openSettings("list");
       } else if (kind === "pick-model") {
         haptic("tick");
-        openModelPicker();
+        openPicker("model");
       } else if (kind === "toggle-thinking") {
         haptic("tick");
         const provider = activeProvider();
@@ -624,93 +590,170 @@
     };
     push(provider.model, "当前使用");
     const fetched = ui.models[provider.id];
-    if (fetched && fetched.list) for (const m of fetched.list) push(m, "服务商模型列表");
-    for (const m of presetModels(provider)) push(m, "预设推荐");
+    if (fetched && fetched.list) for (const m of fetched.list) push(m, "云端模型列表");
     return out;
   }
 
-  function openModelPicker() {
-    const dialog = $("ai-model-dialog");
+  function pickerDialog() {
+    return $("ai-model-dialog");
+  }
+
+  function openPicker(kind) {
+    const dialog = pickerDialog();
     if (!dialog) return;
-    const provider = activeProvider();
-    if (!provider) {
-      openSettings("list");
+    if (kind === "model") {
+      const provider = activeProvider();
+      if (!provider) {
+        openSettings("list");
+        return;
+      }
+      if (!ui.models[provider.id]) requestModelList(provider);
+    } else if (kind === "preset") {
+      if (!ui.draft) return;
+    } else if (kind === "form-model") {
+      if (!ui.draft) return;
+    } else {
       return;
     }
-    ui.modelDialogOpen = true;
-    if (!ui.models[provider.id]) requestModelList(provider);
-    renderModelPicker();
+    ui.picker = { kind };
+    ui.pickerOpen = true;
+    renderPicker();
     if (!dialog.open) {
       dialog.showModal();
       syncBack();
     }
   }
 
-  function renderModelPicker() {
-    const dialog = $("ai-model-dialog");
+  function pickerRow(label, meta, selected, attrs) {
+    return `<button type="button" class="glass-select-option ${selected ? "is-selected" : ""}" role="option" aria-selected="${selected ? "true" : "false"}" ${attrs}>
+      <div>
+        <div class="glass-select-opt-main">${escapeHtml(label)}</div>
+        ${meta ? `<div class="glass-select-opt-meta">${escapeHtml(meta)}</div>` : ""}
+      </div>
+      ${selected ? '<span class="glass-select-check" aria-hidden="true">✓</span>' : ""}
+    </button>`;
+  }
+
+  function pickerStatusRow(text, pending) {
+    return `<div class="ai-picker-status${pending ? " is-pending" : ""}">${pending ? '<span class="ai-spinner" aria-hidden="true"></span>' : ""}<span>${escapeHtml(text)}</span></div>`;
+  }
+
+  function renderPicker() {
+    const dialog = pickerDialog();
     const listEl = $("ai-model-list");
+    const titleEl = $("ai-model-title");
     const subEl = $("ai-model-sub");
-    if (!dialog || !listEl) return;
-    const provider = activeProvider();
-    if (!provider) return;
-    const cached = ui.models[provider.id];
-    if (subEl) {
-      let sub = `${provider.name}`;
-      if (cached && cached.pending) sub += " · 正在获取模型列表…";
+    const picker = ui.picker;
+    if (!dialog || !listEl || !picker) return;
+    let title = "选择模型";
+    let sub = "";
+    let rows = "";
+    if (picker.kind === "model") {
+      const provider = activeProvider();
+      if (!provider) return;
+      const cached = ui.models[provider.id];
+      sub = provider.name;
+      if (cached && cached.pending) sub += " · 正在从云端获取模型列表…";
       else if (cached && cached.error) sub += ` · 获取失败：${cached.error}`;
-      else if (cached && cached.list && cached.list.length) sub += ` · 已从服务商获取 ${cached.list.length} 个模型`;
+      else if (cached && cached.list && cached.list.length) sub += ` · 已从云端获取 ${cached.list.length} 个模型`;
+      else sub += " · 暂无云端模型列表";
+      rows = candidateModels(provider)
+        .map((opt) => pickerRow(opt.model, opt.meta, opt.model === provider.model, `data-picker-model="${escapeHtml(opt.model)}"`))
+        .join("");
+      if (cached && cached.pending && !(cached.list && cached.list.length)) rows += pickerStatusRow("正在从云端获取模型列表…", true);
+      else if (cached && cached.error && !(cached.list && cached.list.length)) rows += pickerStatusRow(cached.error, false);
+    } else if (picker.kind === "preset") {
+      title = "服务商类型";
+      sub = "选择内置服务商预设，或自定义 OpenAI 兼容接口";
+      rows = state.presets
+        .map((p) => {
+          const meta = p.baseUrl ? shortUrl(p.baseUrl) : p.hint || "OpenAI 兼容接口";
+          return pickerRow(p.name, meta, p.id === (ui.draft && ui.draft.preset), `data-picker-preset="${escapeHtml(p.id)}"`);
+        })
+        .join("");
+    } else if (picker.kind === "form-model") {
+      title = "选择模型";
+      const fm = ui.formModels;
+      const current = ($("ai-form-model")?.value || (ui.draft && ui.draft.model) || "").trim();
+      if (fm && fm.pending) sub = "正在从云端获取模型列表…";
+      else if (fm && fm.list && fm.list.length) sub = `已从云端获取 ${fm.list.length} 个模型`;
+      else if (fm && fm.ok === false) sub = fm.message || "获取模型列表失败";
+      else sub = "还没有从云端获取模型列表";
+      const seen = new Set();
+      const modelRows = [];
+      if (current) {
+        seen.add(current);
+        modelRows.push(pickerRow(current, "当前填写", true, `data-picker-form-model="${escapeHtml(current)}"`));
+      }
+      if (fm && fm.list) {
+        for (const m of fm.list) {
+          if (seen.has(m)) continue;
+          seen.add(m);
+          modelRows.push(pickerRow(m, "云端获取", m === current, `data-picker-form-model="${escapeHtml(m)}"`));
+        }
+      }
+      rows = modelRows.join("");
+      if (fm && fm.pending) rows += pickerStatusRow("正在从云端获取模型列表…", true);
+      else if (!rows) rows = pickerStatusRow("请先在上一页点击「从云端获取模型列表」", false);
+    }
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) {
       subEl.textContent = sub;
       subEl.classList.toggle("hidden", !sub);
     }
-    const options = candidateModels(provider);
-    const rows = options
-      .map((opt) => {
-        const sel = opt.model === provider.model;
-        return `<button type="button" class="glass-select-option ${sel ? "is-selected" : ""}" role="option" aria-selected="${sel ? "true" : "false"}" data-model="${escapeHtml(opt.model)}">
-          <div>
-            <div class="glass-select-opt-main">${escapeHtml(opt.model)}</div>
-            <div class="glass-select-opt-meta">${escapeHtml(opt.meta)}</div>
-          </div>
-          ${sel ? '<span class="glass-select-check" aria-hidden="true">✓</span>' : ""}
-        </button>`;
-      })
-      .join("");
-    listEl.innerHTML = `${rows}
-      <button type="button" class="glass-select-option ai-model-extra" role="option" data-model-action="refresh">
-        <div><div class="glass-select-opt-main">刷新模型列表</div><div class="glass-select-opt-meta">从服务商 /models 接口获取可用模型（需要网络与有效 API Key）</div></div>
-      </button>
-      <button type="button" class="glass-select-option ai-model-extra" role="option" data-model-action="edit">
-        <div><div class="glass-select-opt-main">手动输入模型或编辑服务商…</div><div class="glass-select-opt-meta">打开服务商设置，可自由填写模型名称</div></div>
-      </button>`;
+    listEl.innerHTML = rows;
   }
 
   function onModelPickerClick(event) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     const action = target.closest("[data-model-action]");
-    const dialog = $("ai-model-dialog");
+    const dialog = pickerDialog();
+    const picker = ui.picker || { kind: "model" };
     if (action) {
       const kind = action.dataset.modelAction;
       if (kind === "refresh") {
-        const provider = activeProvider();
-        if (provider) requestModelList(provider);
+        if (picker.kind === "model") {
+          const provider = activeProvider();
+          if (provider) requestModelList(provider);
+        } else if (picker.kind === "form-model") {
+          closeModal(dialog).then(() => fetchFormModels());
+        }
       } else if (kind === "edit") {
         closeModal(dialog).then(() => {
           const provider = activeProvider();
           if (provider) openProviderForm(provider);
           else openSettings("list");
         });
+      } else if (kind === "manage") {
+        closeModal(dialog).then(() => openSettings("list"));
       }
       return;
     }
-    const option = target.closest("[data-model]");
-    if (option) {
-      const model = option.dataset.model;
-      haptic("tick");
-      const provider = activeProvider();
-      closeModal(dialog).then(() => {
-        if (provider && model) updateActiveProvider({ model });
-      });
+    if (picker.kind === "model") {
+      const option = target.closest("[data-picker-model]");
+      if (option) {
+        const model = option.dataset.pickerModel;
+        haptic("tick");
+        const provider = activeProvider();
+        closeModal(dialog).then(() => {
+          if (provider && model) updateActiveProvider({ model });
+        });
+      }
+    } else if (picker.kind === "preset") {
+      const option = target.closest("[data-picker-preset]");
+      if (option) {
+        haptic("tick");
+        const id = option.dataset.pickerPreset;
+        closeModal(dialog).then(() => applyPresetChange(id));
+      }
+    } else if (picker.kind === "form-model") {
+      const option = target.closest("[data-picker-form-model]");
+      if (option) {
+        haptic("tick");
+        const model = option.dataset.pickerFormModel;
+        closeModal(dialog).then(() => setFormModel(model));
+      }
     }
   }
 
@@ -718,12 +761,12 @@
     const res = call("aiListModels", provider.id);
     if (!res || !res.ok) {
       ui.models[provider.id] = { list: [], error: (res && res.error) || "无法获取模型列表" };
-      if (ui.modelDialogOpen) renderModelPicker();
+      if (ui.pickerOpen) renderPicker();
       return;
     }
     ui.modelRequests[res.requestId] = provider.id;
     ui.models[provider.id] = { list: (ui.models[provider.id] && ui.models[provider.id].list) || [], pending: true };
-    if (ui.modelDialogOpen) renderModelPicker();
+    if (ui.pickerOpen) renderPicker();
   }
 
   function updateActiveProvider(patch) {
@@ -835,7 +878,7 @@
         delete ui.modelRequests[ev.requestId];
         const list = Array.isArray(ev.models) ? ev.models.filter((m) => typeof m === "string" && m) : [];
         ui.models[id] = { list, error: ev.ok ? "" : ev.message || "获取失败" };
-        if (ui.modelDialogOpen) renderModelPicker();
+        if (ui.pickerOpen) renderPicker();
       }
       return;
     }
@@ -940,15 +983,15 @@
     dialog.classList.add("is-closing");
     if (surface && !reduced && surface.animate) {
       const animation = surface.animate(
-        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(10px) scale(.97)" }],
-        { duration: 180, easing: "ease-in", fill: "forwards" }
+        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(12px) scale(.96)" }],
+        { duration: 200, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }
       );
       await animation.finished.catch(() => {});
       animation.cancel();
     }
     dialog.classList.remove("is-closing");
     if (dialog.open) dialog.close();
-    if (dialog.id === "ai-model-dialog") ui.modelDialogOpen = false;
+    if (dialog.id === "ai-model-dialog") ui.pickerOpen = false;
     syncBack();
   }
 
@@ -1045,14 +1088,9 @@
     `;
   }
 
-  function modelDatalistHtml(preset) {
-    const models = preset && Array.isArray(preset.models) ? preset.models : [];
-    return `<datalist id="ai-form-model-list">${models.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("")}</datalist>`;
-  }
-
   function renderProviderForm(box, title) {
     const draft = ui.draft;
-    const presets = state.presets.length ? state.presets : [{ id: "custom", name: "自定义（OpenAI 兼容）", baseUrl: "", defaultModel: "", requiresKey: false, hint: "任意 OpenAI 兼容接口地址", models: [] }];
+    const presets = state.presets.length ? state.presets : [{ id: "custom", name: "自定义（OpenAI 兼容）", baseUrl: "", requiresKey: false, hint: "任意 OpenAI 兼容接口地址" }];
     const preset = presets.find((p) => p.id === draft.preset) || presets[presets.length - 1];
     const editing = Boolean(draft.id);
     if (title) title.textContent = editing ? "编辑服务商" : "添加服务商";
@@ -1063,16 +1101,17 @@
         : "API Key 仅保存在本机（Android Keystore 加密），不会出现在网页层。";
     box.innerHTML = `
       <div class="ai-settings-card">
-        <label class="ai-field">
+        <div class="ai-field">
           <span class="field-label">服务商类型</span>
-          <select id="ai-form-preset" class="ios-input ai-select">
-            ${presets.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === draft.preset ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("")}
-          </select>
-        </label>
+          <button type="button" class="ai-picker-trigger" id="ai-form-preset-trigger" data-ai-pick="preset" aria-haspopup="dialog" aria-label="选择服务商类型">
+            <span class="ai-picker-value" id="ai-form-preset-value">${escapeHtml(preset.name)}</span>
+            ${CHEV_ICON}
+          </button>
+        </div>
         <div class="ai-field-hint" id="ai-form-preset-hint">${escapeHtml(preset.hint || "OpenAI 兼容接口（/chat/completions）")}</div>
         <label class="ai-field">
           <span class="field-label">名称</span>
-          <input id="ai-form-name" class="ios-input" type="text" maxlength="40" autocomplete="off" placeholder="例如：我的 DeepSeek" value="${escapeHtml(draft.name || "")}">
+          <input id="ai-form-name" class="ios-input" type="text" maxlength="40" autocomplete="off" placeholder="例如：我的 AI 服务商" value="${escapeHtml(draft.name || "")}">
         </label>
         <label class="ai-field">
           <span class="field-label">接口地址</span>
@@ -1081,21 +1120,21 @@
         <div class="ai-field-hint">填写官方 Base URL 即可；未包含 /chat/completions 时会自动补全。</div>
         <label class="ai-field">
           <span class="field-label">模型</span>
-          <input id="ai-form-model" class="ios-input" type="text" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="模型名称" list="ai-form-model-list" value="${escapeHtml(draft.model || "")}">
+          <input id="ai-form-model" class="ios-input" type="text" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="从云端获取后选择，或手动输入模型名称" value="${escapeHtml(draft.model || "")}">
         </label>
-        ${modelDatalistHtml(preset)}
         <div class="ai-model-fetch-row">
           <button type="button" class="ios-btn-secondary" id="ai-form-fetch-models">从云端获取模型列表</button>
-          <span class="ai-field-hint" id="ai-form-models-hint">按接口地址与 API Key 调用服务商的 /models 接口</span>
+          <span class="ai-field-hint" id="ai-form-models-hint">调用服务商的 /models 接口获取全部可用模型</span>
         </div>
-        <label class="ai-field hidden" id="ai-form-model-picker-wrap">
-          <span class="field-label">可用模型</span>
-          <select id="ai-form-model-select" class="ios-input ai-select"></select>
-        </label>
+        <button type="button" class="ai-picker-trigger hidden" id="ai-form-model-trigger" data-ai-pick="form-model" aria-haspopup="dialog" aria-label="选择云端模型">
+          <span class="ai-picker-value" id="ai-form-model-value">选择模型</span>
+          <span class="ai-picker-count" id="ai-form-model-count"></span>
+          ${CHEV_ICON}
+        </button>
         <div class="ai-settings-row">
           <div>
             <div>思考模式</div>
-            <div class="row-sub">开启后模型先思考再作答；在「AI 解读」页也可随时切换</div>
+            <div class="row-sub">开启后模型先思考再作答；在「AI 解读」页的输入框处也可随时切换</div>
           </div>
           <button type="button" class="ios-switch-btn" role="switch" aria-checked="${draft.thinking ? "true" : "false"}" aria-label="思考模式" id="ai-form-thinking" data-ai-draft-thinking><span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span></button>
         </div>
@@ -1111,6 +1150,7 @@
         <button type="button" class="ai-btn ai-btn-primary" id="ai-form-save">保存</button>
       </div>
     `;
+    syncFormModelTrigger();
   }
 
   function openProviderForm(provider) {
@@ -1127,7 +1167,7 @@
       preset: preset.id,
       name: provider ? provider.name : preset.name,
       baseUrl: provider ? provider.baseUrl : preset.baseUrl,
-      model: provider ? provider.model : preset.defaultModel || "",
+      model: provider ? provider.model : "",
       thinking: provider ? Boolean(provider.thinking) : false,
       hasKey: provider ? Boolean(provider.hasKey) : false,
     };
@@ -1150,7 +1190,7 @@
       setFormModelsHint("需要在 Health Panel App 内使用", true);
       return;
     }
-    const preset = $("ai-form-preset")?.value || "custom";
+    const preset = (ui.draft && ui.draft.preset) || "custom";
     const baseUrl = $("ai-form-baseurl")?.value.trim() || "";
     const apiKey = $("ai-form-apikey")?.value.trim() || "";
     if (!baseUrl) {
@@ -1167,36 +1207,64 @@
     ui.formModelRequestId = res.requestId;
     ui.formModels = { pending: true, list: [] };
     setFormModelsHint("正在从云端获取模型列表…", false);
+    syncFormModelTrigger();
+    if (ui.pickerOpen && ui.picker && ui.picker.kind === "form-model") renderPicker();
+  }
+
+  function syncFormModelTrigger() {
+    const trigger = $("ai-form-model-trigger");
+    if (!trigger) return;
+    const fm = ui.formModels;
+    const list = fm && fm.ok && Array.isArray(fm.list) ? fm.list : [];
+    trigger.classList.toggle("hidden", !list.length);
+    if (!list.length) return;
+    const current = ($("ai-form-model")?.value || "").trim();
+    const valueEl = $("ai-form-model-value");
+    const countEl = $("ai-form-model-count");
+    if (valueEl) {
+      valueEl.textContent = current || "选择模型";
+      valueEl.classList.toggle("is-placeholder", !current);
+    }
+    if (countEl) countEl.textContent = `已获取 ${list.length} 个`;
+  }
+
+  function setFormModel(model) {
+    const name = String(model || "").trim();
+    const input = $("ai-form-model");
+    if (input) input.value = name;
+    if (ui.draft) ui.draft.model = name;
+    const errorEl = $("ai-form-error");
+    if (errorEl) errorEl.classList.add("hidden");
+    syncFormModelTrigger();
+    haptic("tick");
   }
 
   function applyFormModels(result) {
     ui.formModels = result;
     if (ui.settingsView !== "edit") return;
-    const list = result.ok ? result.list : [];
-    const wrap = $("ai-form-model-picker-wrap");
-    const select = $("ai-form-model-select");
-    const input = $("ai-form-model");
+    const list = result.ok && Array.isArray(result.list) ? result.list : [];
     if (!result.ok) {
       setFormModelsHint(result.message || "获取失败", true);
-      wrap?.classList.add("hidden");
+      syncFormModelTrigger();
+      if (ui.pickerOpen && ui.picker && ui.picker.kind === "form-model") renderPicker();
       return;
     }
     setFormModelsHint(
-      list.length ? `已从云端获取 ${list.length} 个模型，可在下方直接选择` : result.message || "服务商没有返回模型",
+      list.length ? `已从云端获取 ${list.length} 个模型，点击下方选择` : result.message || "服务商没有返回模型",
       !list.length
     );
-    const datalist = $("ai-form-model-list");
-    if (datalist) datalist.innerHTML = list.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
-    if (wrap && select) {
-      const current = input ? input.value.trim() : "";
-      select.innerHTML = `<option value="">选择模型…</option>${list.map((m) => `<option value="${escapeHtml(m)}" ${m === current ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}`;
-      wrap.classList.toggle("hidden", !list.length);
+    syncFormModelTrigger();
+    if (ui.pickerOpen && ui.picker && ui.picker.kind === "form-model") {
+      renderPicker();
+    } else if (list.length && $("ai-settings-dialog")?.open) {
+      // Let the user pick from the freshly fetched cloud list straight away.
+      openPicker("form-model");
     }
   }
 
-  function onPresetChanged(select) {
+  function applyPresetChange(id) {
     const presets = state.presets;
-    const next = presets.find((p) => p.id === select.value);
+    const next = presets.find((p) => p.id === id);
     const prev = presets.find((p) => p.id === (ui.draft && ui.draft.preset));
     if (!next || !ui.draft) return;
     const nameEl = $("ai-form-name");
@@ -1204,18 +1272,16 @@
     const modelEl = $("ai-form-model");
     if (nameEl && (!nameEl.value.trim() || (prev && nameEl.value.trim() === prev.name))) nameEl.value = next.name;
     if (urlEl && (!urlEl.value.trim() || (prev && urlEl.value.trim() === prev.baseUrl))) urlEl.value = next.baseUrl;
-    if (modelEl && (!modelEl.value.trim() || (prev && modelEl.value.trim() === (prev.defaultModel || "")))) modelEl.value = next.defaultModel || "";
     ui.draft.preset = next.id;
+    ui.draft.model = modelEl ? modelEl.value.trim() : "";
     ui.formModelRequestId = null;
     ui.formModels = null;
-    $("ai-form-model-picker-wrap")?.classList.add("hidden");
-    setFormModelsHint("按接口地址与 API Key 调用服务商的 /models 接口", false);
+    const valueEl = $("ai-form-preset-value");
+    if (valueEl) valueEl.textContent = next.name;
+    syncFormModelTrigger();
+    setFormModelsHint("调用服务商的 /models 接口获取全部可用模型", false);
     const hint = $("ai-form-preset-hint");
     if (hint) hint.textContent = next.hint || "OpenAI 兼容接口（/chat/completions）";
-    const datalist = $("ai-form-model-list");
-    if (datalist?.parentElement) {
-      datalist.outerHTML = modelDatalistHtml(next);
-    }
     const keyInput = $("ai-form-apikey");
     if (keyInput) {
       keyInput.placeholder = ui.draft.hasKey ? "已保存，留空保持不变" : next.requiresKey === false ? "本地服务可留空" : "sk-…";
@@ -1223,7 +1289,7 @@
   }
 
   function saveProviderForm() {
-    const preset = $("ai-form-preset")?.value || "custom";
+    const preset = (ui.draft && ui.draft.preset) || "custom";
     const name = $("ai-form-name")?.value.trim() || "";
     const baseUrl = $("ai-form-baseurl")?.value.trim() || "";
     const model = $("ai-form-model")?.value.trim() || "";
@@ -1239,7 +1305,7 @@
     }
     if (!model) {
       if (errorEl) {
-        errorEl.textContent = "请填写模型名称";
+        errorEl.textContent = "请先获取并选择模型，或手动填写模型名称";
         errorEl.classList.remove("hidden");
       }
       return;
@@ -1254,6 +1320,8 @@
       }
       return;
     }
+    // The saved base URL / key may have changed, so drop the cached cloud model list for this provider.
+    if (ui.draft && ui.draft.id) delete ui.models[ui.draft.id];
     ui.settingsView = "list";
     ui.editing = null;
     ui.draft = null;
@@ -1281,6 +1349,12 @@
   function onSettingsClick(event) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
+    const pick = target.closest("[data-ai-pick]");
+    if (pick) {
+      haptic("tick");
+      openPicker(pick.dataset.aiPick);
+      return;
+    }
     if (target.closest("[data-ai-draft-thinking]")) {
       if (ui.draft) {
         ui.draft.thinking = !ui.draft.thinking;
@@ -1387,13 +1461,14 @@
     }
   }
 
-  function onSettingsChange(event) {
+  function onSettingsInput(event) {
     const target = event.target;
     if (!(target instanceof Element)) return;
-    if (target.id === "ai-form-preset") onPresetChanged(target);
-    else if (target.id === "ai-form-model-select" && target.value) {
-      const input = $("ai-form-model");
-      if (input) input.value = target.value;
+    if (target.id === "ai-form-model") {
+      if (ui.draft) ui.draft.model = target.value;
+      syncFormModelTrigger();
+      const errorEl = $("ai-form-error");
+      if (errorEl) errorEl.classList.add("hidden");
     }
   }
 
@@ -1417,6 +1492,10 @@
     }
 
     $("ai-view-body")?.addEventListener("click", onViewClick);
+    $("ai-view-subline")?.addEventListener("click", () => {
+      haptic("tick");
+      openPicker("model");
+    });
 
     const settings = $("ai-settings-dialog");
     if (settings) {
@@ -1437,7 +1516,7 @@
       });
       settings.addEventListener("close", () => syncBack());
       $("ai-settings-content")?.addEventListener("click", onSettingsClick);
-      $("ai-settings-content")?.addEventListener("change", onSettingsChange);
+      $("ai-settings-content")?.addEventListener("input", onSettingsInput);
     }
     settings?.nextElementSibling?.addEventListener("click", () => {
       if (ui.settingsView === "edit") {
@@ -1461,7 +1540,8 @@
         if (event.target === modelDialog) closeModal(modelDialog);
       });
       modelDialog.addEventListener("close", () => {
-        ui.modelDialogOpen = false;
+        ui.pickerOpen = false;
+        ui.picker = null;
         syncBack();
       });
       $("ai-model-list")?.addEventListener("click", onModelPickerClick);
