@@ -93,15 +93,18 @@ fun resolveNdkClang(rootDir: File): String {
         }
     }
 
-    val hostTags = listOf("linux-x86_64", "linux-aarch64", "darwin-arm64", "darwin-x86_64")
+    val hostTags = listOf("linux-x86_64", "linux-aarch64", "darwin-arm64", "darwin-x86_64", "windows-x86_64")
     val compilerNames = listOf("aarch64-linux-android31-clang", "aarch64-linux-android29-clang", "aarch64-linux-android21-clang")
+    val suffixes = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) listOf("", ".exe", ".cmd") else listOf("")
     for (ndk in ndkCandidates) {
         for (host in hostTags) {
             val binDir = File(ndk, "toolchains/llvm/prebuilt/$host/bin")
             if (!binDir.isDirectory) continue
             for (name in compilerNames) {
-                val tool = File(binDir, name)
-                if (tool.canExecute()) return tool.absolutePath
+                for (suffix in suffixes) {
+                    val tool = File(binDir, name + suffix)
+                    if (tool.canExecute()) return tool.absolutePath
+                }
             }
         }
     }
