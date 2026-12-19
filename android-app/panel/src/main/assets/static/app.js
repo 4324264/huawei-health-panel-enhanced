@@ -2386,6 +2386,7 @@
 
     const mTitle = $("mobile-page-title");
     if (mTitle) mTitle.textContent = TAB_TITLES[tab] || "健康";
+    syncBrowseCustomHeader(tab);
 
     let tabDidRender = false;
     if (tab === "summary") {
@@ -9727,6 +9728,7 @@
       });
     });
     browseRenderedRef = data;
+    applyBrowseCustomVisibility();
   }
 
   async function fetchDaySnapshotData(dateStr = "") {
@@ -9802,6 +9804,204 @@
     });
     dayRenderedDate = data.date || "";
   }
+
+  // -----------------------------------------------------------------------
+  // Browse: custom visibility switch (自定义)
+  // -----------------------------------------------------------------------
+
+  const BROWSE_CUSTOM_KEY = "hwh_browse_custom";
+  const BROWSE_CUSTOM_OTHER = [
+    { id: "readiness", title: "准备度与洞察", color: "var(--apple-green)", bg: "rgba(48,209,88,0.12)", icon: "readiness" },
+    { id: "body", title: "身体测量", color: "var(--apple-teal)", bg: "rgba(20,184,166,0.13)", icon: "body_composition" },
+    { id: "snapshot", title: "单日全景快照", color: "var(--apple-blue)", bg: "rgba(0,122,255,0.12)", icon: "activity" },
+  ];
+  const BROWSE_CUSTOM_RESEARCH = [
+    { id: "research_heart", title: "心脏健康研究", color: "var(--apple-red)", icon: "heart_rate" },
+    { id: "research_vascular", title: "血管健康研究", color: "var(--apple-blue)", icon: "vascular" },
+    { id: "research_breath", title: "呼吸健康研究", color: "var(--apple-teal)", icon: "spo2" },
+    { id: "research_sleep", title: "睡眠呼吸暂停研究", color: "var(--apple-indigo)", icon: "sleep" },
+    { id: "research_plateau", title: "高原血氧研究", color: "var(--apple-indigo)", icon: "spo2" },
+    { id: "research_pressure", title: "血压相关研究", color: "var(--apple-indigo)", icon: "vascular" },
+  ];
+
+  function readBrowseCustom() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(BROWSE_CUSTOM_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((id) => typeof id === "string") : [];
+        return { enabled: Boolean(raw.enabled), hidden: new Set(hidden) };
+      }
+    } catch (_) {}
+    return { enabled: false, hidden: new Set() };
+  }
+
+  let browseCustom = readBrowseCustom();
+
+  function saveBrowseCustom() {
+    try {
+      localStorage.setItem(BROWSE_CUSTOM_KEY, JSON.stringify({ enabled: browseCustom.enabled, hidden: [...browseCustom.hidden] }));
+    } catch (_) {}
+  }
+
+  function browseCustomCategoryItems() {
+    if (!overviewCache) return [];
+    return getBrowseMetricItems(overviewCache).filter((item) => item.metric !== "body_composition");
+  }
+
+  function syncBrowseCustomHeader(tab) {
+    const btn = $("browse-custom-btn");
+    if (btn) btn.classList.toggle("hidden", tab !== "browse");
+  }
+
+  function applyBrowseCustomVisibility() {
+    const tab = $("tab-browse");
+    if (!tab) return;
+    const on = browseCustom.enabled;
+    const hidden = browseCustom.hidden;
+
+    const proCard = $("browse-pro-insights-btn")?.closest(".grouped-card");
+    if (proCard) proCard.classList.toggle("hidden", on && hidden.has("readiness"));
+
+    let visibleCategories = 0;
+    tab.querySelectorAll("#browse-categories .grouped-row").forEach((row) => {
+      const hide = on && hidden.has(row.dataset.metric);
+      row.classList.toggle("hidden", hide);
+      if (!hide) visibleCategories += 1;
+    });
+    const healthHead = $("browse-categories")?.previousElementSibling;
+    if (healthHead?.classList.contains("section-head")) healthHead.classList.toggle("hidden", on && visibleCategories === 0);
+
+    const bodySection = $("browse-body-measurements");
+    if (bodySection) {
+      const hasBodyRow = Boolean(bodySection.querySelector(".grouped-row"));
+      bodySection.classList.toggle("hidden", !hasBodyRow || (on && hidden.has("body")));
+    }
+
+    let visibleResearch = 0;
+    tab.querySelectorAll("button[data-metric^='research_']").forEach((row) => {
+      const hide = on && hidden.has(row.dataset.metric);
+      row.classList.toggle("hidden", hide);
+      if (!hide) visibleResearch += 1;
+    });
+    const researchHead = $("browse-research-title")?.closest(".section-head");
+    const researchSection = researchHead?.nextElementSibling;
+    const hideResearch = on && visibleResearch === 0;
+    if (researchHead) researchHead.classList.toggle("hidden", hideResearch);
+    if (researchSection?.classList.contains("grouped-card")) researchSection.classList.toggle("hidden", hideResearch);
+
+    const snapshotHide = on && hidden.has("snapshot");
+    const dayControls = $("day-picker")?.closest(".day-controls");
+    if (dayControls) {
+      const snapshotHead = dayControls.previousElementSibling;
+      if (snapshotHead?.classList.contains("section-head")) snapshotHead.classList.toggle("hidden", snapshotHide);
+      dayControls.classList.toggle("hidden", snapshotHide);
+    }
+    $("day-strip")?.classList.toggle("hidden", snapshotHide);
+
+    for (const id of ["browse-custom-btn", "browse-custom-btn-desktop"]) {
+      const btn = $(id);
+      if (btn) btn.setAttribute("aria-checked", on ? "true" : "false");
+    }
+    $("browse-custom-status")?.classList.toggle("hidden", !on);
+  }
+
+  function renderBrowseCustomEditor() {
+    const list = $("browse-custom-list");
+    if (!list) return;
+    const hidden = browseCustom.hidden;
+    const rowHtml = (id, title, color, bg, icon) => `
+      <div class="browse-custom-row">
+        <div class="browse-custom-row-left">
+          <div class="cat-icon-box" style="background:${bg};color:${color}">${appleCategoryIconSvg(icon)}</div>
+          <div class="browse-custom-row-title">${escapeHtml(title)}</div>
+        </div>
+        <button type="button" class="ios-switch-btn" role="switch" aria-checked="${hidden.has(id) ? "false" : "true"}" aria-label="显示${escapeHtml(title)}" data-custom-id="${id}">
+          <span class="ios-switch" aria-hidden="true"><span class="ios-switch-knob"></span></span>
+        </button>
+      </div>`;
+    const categories = browseCustomCategoryItems();
+    list.innerHTML = `
+      <div class="browse-custom-section">其他</div>
+      ${BROWSE_CUSTOM_OTHER.map((item) => rowHtml(item.id, item.title, item.color, item.bg, item.icon)).join("")}
+      ${categories.length ? `<div class="browse-custom-section">健康类别</div>${categories.map((item) => rowHtml(item.metric, item.title, item.color, item.bg, item.metric)).join("")}` : ""}
+      <div class="browse-custom-section">华为创新研究</div>
+      ${BROWSE_CUSTOM_RESEARCH.map((item) => rowHtml(item.id, item.title, item.color, `color-mix(in srgb, ${item.color} 14%, transparent)`, item.icon)).join("")}
+    `;
+  }
+
+  const browseCustomDialog = $("browse-custom-dialog");
+  let browseCustomTrigger = null;
+
+  function openBrowseCustomEditor(trigger) {
+    if (!browseCustomDialog || browseCustomDialog.open) return;
+    browseCustomTrigger = trigger || null;
+    renderBrowseCustomEditor();
+    browseCustomDialog.showModal();
+    syncNativeBackState();
+  }
+
+  async function closeBrowseCustomEditor() {
+    if (!browseCustomDialog || !browseCustomDialog.open || browseCustomDialog.classList.contains("is-closing")) return;
+    browseCustomDialog.classList.add("is-closing");
+    const surface = browseCustomDialog.querySelector(".browse-custom-surface");
+    await animateDialogDismiss(
+      browseCustomDialog,
+      surface,
+      ".browse-custom-backdrop",
+      { opacity: 0, transform: "translateY(10px) scale(.97)" },
+      180,
+      false
+    );
+    browseCustomDialog.classList.remove("is-closing");
+    syncNativeBackState();
+    browseCustomTrigger?.focus?.({ preventScroll: true });
+  }
+
+  function setBrowseCustomEnabled(enabled, trigger) {
+    browseCustom.enabled = enabled;
+    saveBrowseCustom();
+    applyBrowseCustomVisibility();
+    if (enabled) openBrowseCustomEditor(trigger);
+  }
+
+  for (const id of ["browse-custom-btn", "browse-custom-btn-desktop"]) {
+    $(id)?.addEventListener("click", (event) => {
+      triggerNativeHaptic("tick");
+      setBrowseCustomEnabled(!browseCustom.enabled, event.currentTarget);
+    });
+  }
+
+  $("browse-custom-edit")?.addEventListener("click", (event) => openBrowseCustomEditor(event.currentTarget));
+  $("browse-custom-done")?.addEventListener("click", closeBrowseCustomEditor);
+  $("browse-custom-showall")?.addEventListener("click", () => {
+    browseCustom.hidden.clear();
+    saveBrowseCustom();
+    renderBrowseCustomEditor();
+    applyBrowseCustomVisibility();
+  });
+  $("browse-custom-list")?.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-custom-id]");
+    if (!button) return;
+    const id = button.dataset.customId;
+    if (browseCustom.hidden.has(id)) browseCustom.hidden.delete(id);
+    else browseCustom.hidden.add(id);
+    saveBrowseCustom();
+    button.setAttribute("aria-checked", browseCustom.hidden.has(id) ? "false" : "true");
+    triggerNativeHaptic("tick");
+    applyBrowseCustomVisibility();
+  });
+  if (browseCustomDialog) {
+    browseCustomDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeBrowseCustomEditor();
+    });
+    browseCustomDialog.addEventListener("click", (event) => {
+      if (event.target === browseCustomDialog) closeBrowseCustomEditor();
+    });
+    browseCustomDialog.nextElementSibling?.addEventListener("click", () => closeBrowseCustomEditor());
+  }
+  applyBrowseCustomVisibility();
+  syncBrowseCustomHeader(currentTab);
 
   $("day-picker").addEventListener("change", (e) => {
     if (e.target.value) loadDaySnapshot(e.target.value);
