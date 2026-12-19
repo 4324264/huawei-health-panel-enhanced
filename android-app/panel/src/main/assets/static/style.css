@@ -2870,7 +2870,8 @@ tr:last-child td { border-bottom: none; }
   }
 
   .app-shell.wo-detail-active #tab-workouts > .page-head,
-  .app-shell.wo-detail-active #tab-workouts > .workouts-toolbar {
+  .app-shell.wo-detail-active #tab-workouts > .workouts-toolbar,
+  .app-shell.wo-detail-active #tab-workouts > #training-plan-section {
     display: none !important;
   }
 
@@ -6906,4 +6907,336 @@ html.ct-animating .glass-touch-layer .glass-touch-glow::before {
 
 .ai-settings-row .ios-switch-btn[disabled] {
   opacity: 0.4;
+}
+/* ------------------------------------------------------------------------- */
+/* Training plan (训练计划) card on the workouts page                         */
+/* ------------------------------------------------------------------------- */
+
+.training-plan-section {
+  margin: 0 0 14px;
+}
+
+.tp-card {
+  margin-top: 0;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tp-head-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tp-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+}
+
+.tp-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tp-head-text {
+  min-width: 0;
+}
+
+.tp-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tp-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.tp-sub {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.tp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--text-2);
+  background: rgba(120, 120, 128, 0.14);
+}
+
+.tp-badge.is-ok {
+  color: var(--apple-green);
+  background: color-mix(in srgb, var(--apple-green) 15%, transparent);
+}
+
+.tp-badge.is-warn {
+  color: var(--apple-orange);
+  background: color-mix(in srgb, var(--apple-orange) 16%, transparent);
+}
+
+.tp-badge.is-info {
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+}
+
+.tp-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.tp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-empty {
+  font-size: 13px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.tp-review {
+  border-radius: 14px;
+  background: rgba(120, 120, 128, 0.08);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+:root[data-theme="dark"] .tp-review {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tp-review-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tp-review-comment {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.tp-review-meta {
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.tp-days {
+  display: flex;
+  flex-direction: column;
+}
+
+.tp-day {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.tp-day + .tp-day::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--hairline);
+}
+
+.tp-day-date {
+  width: 44px;
+  flex-shrink: 0;
+  text-align: center;
+  padding-top: 1px;
+}
+
+.tp-day-md {
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-day.is-today .tp-day-md {
+  color: var(--apple-blue);
+}
+
+.tp-day-dow {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 1px;
+}
+
+.tp-day-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.tp-day-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tp-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.tp-day-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.tp-day-detail {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.tp-day-actual {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.tp-day-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.45;
+}
+
+.tp-day-status {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+
+.tp-day-status.is-done {
+  color: var(--apple-green);
+  background: color-mix(in srgb, var(--apple-green) 15%, transparent);
+}
+
+.tp-day-status.is-partial {
+  color: var(--apple-orange);
+  background: color-mix(in srgb, var(--apple-orange) 16%, transparent);
+}
+
+.tp-day-status.is-missed {
+  color: var(--apple-red);
+  background: color-mix(in srgb, var(--apple-red) 14%, transparent);
+}
+
+.tp-day-status.is-pending {
+  color: var(--text-2);
+  background: rgba(120, 120, 128, 0.14);
+}
+
+.tp-instruction-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tp-instruction-row .ios-input {
+  font-size: 13.5px;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.tp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tp-chip {
+  border: 1px solid var(--lg-border, var(--border));
+  background: var(--glass-control, var(--surface));
+  box-shadow: var(--glass-edge);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tp-chip:active {
+  opacity: 0.7;
+}
+
+.tp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tp-actions .ai-btn {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+.tp-actions .ai-btn[disabled] {
+  opacity: 0.45;
+}
+
+.tp-hint {
+  font-size: 11.5px;
+  color: var(--text-3);
+  line-height: 1.45;
 }

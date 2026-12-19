@@ -223,6 +223,7 @@ class PanelActivity : ComponentActivity() {
                     val dataChanged = lastSyncRevision >= 0 && state.revision > lastSyncRevision && !state.busy
                     lastSyncRevision = state.revision
                     if (dataChanged && ::ai.isInitialized) ai.maybeAutoUpdate(dataChanged = true)
+                    if (dataChanged && ::ai.isInitialized) ai.maybeAutoPlanCheck(dataChanged = true)
                     if (dataChanged && ::hc.isInitialized) hc.maybeAutoWrite()
                 }
             }
@@ -543,6 +544,34 @@ class PanelActivity : ComponentActivity() {
             ai.clearTranscript()
             return """{"ok":true}"""
         }
+
+        @JavascriptInterface
+        fun aiEnsureSession(): String = runCatching { ai.ensureTodaySession() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法开始新对话") }.toString()
+
+        @JavascriptInterface
+        fun aiNewSession(): String = runCatching { ai.newSession() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法开启新对话") }.toString()
+
+        @JavascriptInterface
+        fun aiSelectSession(id: String): String = runCatching { ai.selectSession(id) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法打开对话") }.toString()
+
+        @JavascriptInterface
+        fun planState(): String = runCatching { ai.planState() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法读取训练计划") }.toString()
+
+        @JavascriptInterface
+        fun planSetEnabled(enabled: Boolean): String = runCatching { ai.planSetEnabled(enabled) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun planGenerate(json: String): String = runCatching { ai.planGenerate(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
+
+        @JavascriptInterface
+        fun planCheck(): String = runCatching { ai.planCheck() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
 
         @JavascriptInterface
         fun aiClearInsight(): String {

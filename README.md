@@ -6,7 +6,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Android-API%2031%2B%20(arm64--v8a)-3DDC84.svg" alt="Android" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Root-Required-red.svg" alt="Root Required" /></a>
-    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.2.0-orange.svg" alt="Version v1.2.0" /></a>
+    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.4.0-orange.svg" alt="Version v1.4.0" /></a>
   </p>
 </div>
 
@@ -62,6 +62,8 @@
 - **像接入 MCP 服务一样与 AI 对话**：应用内 AI 与 `PanelMcpService` 共用同一套只读健康工具（`PanelMcpProtocol` 的 9 个工具），由 Kotlin 原生层执行 OpenAI 兼容的 `tools` 多轮调用回路——模型按需查询健康概览、每日摘要、单日详情、指标详情、训练、睡眠、心电图与专业洞察后再作答。生成今日解读时会预取近 30 天概览与专业洞察作为上下文，并输出结构化 JSON（总结 + 状态分级 + Markdown 详情）。对话支持流式输出、工具调用徽标、Markdown 表格与停止生成；`get_metric_detail` 在工具定义中带合法指标枚举，避免模型臆造指标名导致调用失败。
 - **可自定义 AI 服务商与云端模型列表**：在「更多 → AI 解读」中管理。内置 OpenAI 兼容服务商预设：DeepSeek、通义千问、智谱 GLM、Moonshot Kimi、豆包、硅基流动、OpenAI、Google Gemini、Ollama 本地（仅 `127.0.0.1` / `localhost` 放行明文 HTTP）以及任意自定义 OpenAI 兼容接口；支持添加多个服务商、切换当前、测试连接、编辑与删除。**应用不内置任何模型名称**：模型列表通过服务商 `GET /models` 从云端实时获取，并显示在应用同款液态玻璃选择面板中（服务商类型选择同样使用玻璃面板，不使用系统原生下拉框）；获取失败时可手动输入模型名称。
 - **思考模式**：每个服务商可单独开启/关闭，AI 解读页输入框处也可随时切换；按服务商附加对应参数（DeepSeek / 智谱 / Kimi / 豆包 `thinking.type`，通义 / 硅基流动 `enable_thinking`，OpenAI / Gemini / Ollama `reasoning_effort`），思考过程（`reasoning_content`）以可折叠区块展示。
+- **按天分组的对话（每日自动新对话）**：对话按本地日期保存为会话。每一天第一次打开 AI 解读页时自动开启新对话，避免上下文过长；「问问 AI」右侧的「新对话」按钮可随时手动开启新对话。向下滑动可看到「历史对话」列表并点按查看之前某天的对话；查看历史对话时，标题下方会出现日期选择胶囊（点按可在液态玻璃面板中选择某一天的对话），底部输入框变为「回到今天」栏（历史对话只读）。旧的单条对话记录会自动迁移为当天的会话。
+- **长回答滚动定位**：回复较长时自动滚动会让最新一条回答的底边停在悬浮输入框上方约五个字的位置，不会被历史对话列表撑出大片空白。
 - **隐私边界**：功能默认关闭，不开启时不会发起任何外部网络请求。首次生成或提问时会弹出授权说明，明确告知将把哪些健康数据发送给哪个服务商；只有在你同意并主动点击生成或提问时才会联网；可随时在设置中撤回授权。API Key 使用独立的 AndroidKeyStore 密钥（AES-256-GCM）加密保存在应用私有目录，网页层只能看到「是否已保存」；对话与解读结果同样只保存在本机，可在设置中清除。可选的「数据更新后自动生成解读」默认关闭（最长每 30 分钟一次）。
 - AI 生成内容仅供参考，不构成医疗建议。
 
@@ -75,9 +77,15 @@
 - 访问方式：默认仅绑定 `127.0.0.1`，可在手机浏览器打开，或通过 USB 端口转发（`adb forward tcp:18766 tcp:18766`）后在电脑打开 `http://127.0.0.1:18766/`；也可开启「允许局域网访问」后在同一 Wi-Fi 下打开手机局域网地址。界面会显示当前可用地址并支持一键复制。
 - 只读与安全边界：仅提供只读面板接口（同步、导出、AI 解读、Health Connect 等仍需在手机上操作）；校验 `Host` 与 `Origin` 头防止 DNS 重绑定与跨站请求；网页模式注入最小原生桥，在桌面端点击手机专属功能会提示「请在手机上的 Health Panel 内操作」。
 
-### 6. 配套独立解密工具与工程模块
+### 6. 训练计划（可选，可在「更多」中关闭）
+- **体能训练页「训练计划」卡片**：位于体能训练页「全部 / 跑步 / …」筛选条下方、训练记录列表上方。展示 AI 根据你近期睡眠、恢复（HRV、静息心率、准备度）与训练负荷制定的 7 天计划：日期、类型（跑步 / 力量 / 交叉 / 步行 / 休息）、安排说明、目标（时长 / 距离）与每天的状态（已完成 / 部分完成 / 未完成 / 待进行）、实际完成情况与简短点评。
+- **AI 制定与调整**：卡片里的输入框可以直接告诉 AI 你的目标或要求（附快捷示例），点「AI 制定计划」让 AI 读取本机数据并生成计划；已有计划时再点「让 AI 调整计划」会在当前计划基础上按要求调整。AI 与 AI 解读共用同一套只读 MCP 工具与服务商设置，需要先同意 AI 授权。
+- **完成情况评估**：点「AI 评估完成情况」让 AI 调用工具读取实际训练与健康数据，逐日判断计划是否完成并给出总体进度（按计划进行 / 进度落后 / 超前完成）与建议；同步到新数据后也会自动评估（最长每 2 小时一次）。
+- **开关**：在「更多 → 训练计划」用开关开启/关闭，关闭后体能训练页不再显示该卡片，也不会自动评估。
+
+### 7. 配套独立解密工具与工程模块
 - [`decrypt_db.py`](decrypt_db.py)：独立 Python CLI 工具，支持通过 OpenSSL `libcrypto`（`ctypes`）离线解密华为运动健康 `hihealth_003.db`（SQLCipher 4：`PBKDF2-HMAC-SHA512`、`page_size=4096`、`reserve=80`），并可选 `--recover-key` 与 `--verify-all-hmac`。
-- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.3.0`（`versionCode = 67`）。
+- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.4.0`（`versionCode = 68`）。
 - [`android-app/offline`](android-app/offline)：轻量原生离线壳模块（Jetpack Compose + COUI-Kit + C 原生密钥恢复助推器）。
 - [`android-app/app`](android-app/app)：早期示例容器模块（已脱敏，域名与路径均为示例占位）。
 
@@ -130,7 +138,7 @@
 ## 快速开始
 
 ### 方式一：直接安装 Release APK（推荐）
-> 说明：本仓库当前版本为 `v1.2.0`（`versionCode = 64`，含 AI 解读与浏览页自定义）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
+> 说明：本仓库当前版本为 `v1.4.0`（`versionCode = 68`，含 AI 解读按天对话、训练计划、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
 
 1. 下载 [Health Panel v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
 2. 在手机安装后打开 **Health Panel**：
@@ -202,7 +210,7 @@ cd android-app
 ```
 构建产物位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`。
 
-面板的 Kotlin 单元测试（`:panel:testDebugUnitTest`）包含 AI 解读原生层的用例：SSE 流式解析、工具调用回路、解读 JSON 解析、服务商预设与 URL 归一化、OpenAI 工具定义。Windows 上构建前可先设置 `ANDROID_NDK_HOME` 指向 NDK 目录；若 Maven 访问缓慢，可用 `--init-script` 传入镜像仓库配置（无需改动仓库内构建文件）：
+面板的 Kotlin 单元测试（`:panel:testDebugUnitTest`）包含 AI 解读原生层的用例：SSE 流式解析、工具调用回路、解读 JSON 解析、服务商预设与 URL 归一化、OpenAI 工具定义，以及训练计划 JSON 解析（生成计划 / 完成情况评估）。Windows 上构建前可先设置 `ANDROID_NDK_HOME` 指向 NDK 目录；若 Maven 访问缓慢，可用 `--init-script` 传入镜像仓库配置（无需改动仓库内构建文件）：
 
 ```bash
 export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
@@ -241,6 +249,13 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ---
 
 ## 更新日志
+
+### `v1.4.0`（`versionCode = 68`）
+
+- **AI 解读按天分组对话**：每一天第一次打开 AI 解读页自动开启新对话；「新对话」按钮可随时手动开启新对话；向下滑动查看「历史对话」列表并点按之前的对话；查看历史对话时顶部出现日期选择胶囊（液态玻璃面板选择某一天的对话），输入框变为「回到今天」栏；旧对话自动迁移为当天会话。
+- **长回答滚动定位**：发送消息 / 流式回复时，自动滚动使最新回答底边停在悬浮输入框上方约五个字处，不再被下方历史对话列表或留白撑出大片空白。
+- **训练计划（体能训练页）**：在筛选条与训练记录之间新增「训练计划」卡片；AI 可读取每日数据自动制定 7 天计划，也可在输入框中命令 AI 制定或调整计划；AI 可评估每天是否完成（已完成 / 部分完成 / 未完成 / 待进行）并给出总体进度与建议；同步新数据后自动评估；功能开关位于「更多 → 训练计划」。
+- **测试**：新增训练计划解析单元测试（共 39 个 Kotlin 单元测试通过）。
 
 ### `v1.3.0`（`versionCode = 67`）
 

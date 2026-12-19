@@ -205,6 +205,17 @@
       busy: Boolean(next.busy),
       insight: next.insight && typeof next.insight === "object" ? next.insight : null,
       transcript: Array.isArray(next.transcript) ? next.transcript : [],
+      sessionId: next.sessionId ?? null,
+      sessions: Array.isArray(next.sessions)
+        ? next.sessions.map((s) => ({
+            id: s.id,
+            date: s.date,
+            createdAt: Number(s.createdAt) || 0,
+            updatedAt: Number(s.updatedAt) || 0,
+            count: Number(s.count) || 0,
+            preview: s.preview || "",
+          }))
+        : [],
       // Presets only carry the service type (name, base URL, key hint). Model lists always come from the cloud.
       presets: Array.isArray(next.presets) ? next.presets.filter((p) => p && typeof p === "object").map((p) => ({ ...p })) : state.presets,
     };
@@ -249,6 +260,86 @@
   function isViewActive() {
     const view = $("ai-insight-view");
     return Boolean(view && (!view.classList.contains("hidden") || view.classList.contains("ct-sheet-layer")));
+  }
+
+  // -------------------------------------------------------------------------
+  // Day-based conversation sessions
+  // -------------------------------------------------------------------------
+
+  function pad2(v) {
+    return String(v).padStart(2, "0");
+  }
+
+  function dateKey(d) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  }
+
+  function todayStr() {
+    return dateKey(new Date());
+  }
+
+  function monthDay(dateStr) {
+    const parts = String(dateStr || "").split("-").map(Number);
+    return parts.length === 3 && parts[1] && parts[2] ? `${parts[1]}月${parts[2]}日` : String(dateStr || "");
+  }
+
+  function dateLabel(dateStr, withWeekday = true) {
+    if (!dateStr) return "";
+    const parts = String(dateStr).split("-").map(Number);
+    if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return String(dateStr);
+    const [y, m, d] = parts;
+    const now = new Date();
+    const today = dateKey(now);
+    const yesterday = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    let base;
+    if (dateStr === today) base = "今天";
+    else if (dateStr === yesterday) base = "昨天";
+    else base = `${y !== now.getFullYear() ? y + "年" : ""}${m}月${d}日`;
+    if (!withWeekday) return base;
+    if (dateStr === today || dateStr === yesterday) return `${base} · ${monthDay(dateStr)}`;
+    const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][new Date(y, m - 1, d).getDay()];
+    return `${base} ${weekday}`;
+  }
+
+  function activeSession() {
+    return state.sessions.find((s) => s.id === state.sessionId) || null;
+  }
+
+  function isHistoryView() {
+    const session = activeSession();
+    return Boolean(session && session.date !== todayStr());
+  }
+
+  function scrollToChat() {
+    const head = document.querySelector(".ai-chat-section-head");
+    if (!head) return;
+    const top = head.getBoundingClientRect().top + window.scrollY - 72;
+    window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+  }
+
+  function composerBoxEl() {
+    return $("ai-view-body")?.querySelector(".ai-composer-box:not(.hidden)") || $("ai-view-body")?.querySelector(".ai-history-composer:not(.hidden)") || null;
+  }
+
+  function isNearLatest() {
+    const foot = document.querySelector("#ai-view-body .ai-chat-footnote");
+    const composer = composerBoxEl();
+    if (!foot || !composer) return window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 180;
+    return composer.getBoundingClientRect().top - foot.getBoundingClientRect().bottom <= 110;
+  }
+
+  /** Scrolls so the end of the latest answer sits just above the floating composer (about five characters of gap). */
+  function scrollToLatest(force = false) {
+    const foot = document.querySelector("#ai-view-body .ai-chat-footnote");
+    const messages = $("ai-chat-messages");
+    if (!foot || !messages) return;
+    if ($("ai-insight-view")?.classList.contains("hidden")) return;
+    const composer = composerBoxEl();
+    if (!composer) return;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const target = Math.round(window.scrollY + foot.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 46);
+    const clamped = Math.max(0, Math.min(maxScroll, target));
+    if (force || Math.abs(clamped - window.scrollY) > 1) window.scrollTo({ top: clamped, behavior: "instant" });
   }
 
   // -------------------------------------------------------------------------
@@ -364,6 +455,21 @@
       think.disabled = !provider;
       think.classList.toggle("hidden", !nativeApi());
     }
+    const history = isHistoryView();
+    const historyBar = $("ai-history-bar");
+    const historyDate = $("ai-history-bar-date");
+    if (historyBar) {
+      historyBar.classList.toggle("hidden", !history || !nativeApi());
+      if (history && historyDate) historyDate.textContent = dateLabel(activeSession().date);
+    }
+    const composerBox = $("ai-view-body")?.querySelector(".ai-composer-box");
+    const historyComposer = $("ai-history-composer");
+    const historyText = $("ai-history-composer-text");
+    if (composerBox && historyComposer) {
+      composerBox.classList.toggle("hidden", history);
+      historyComposer.classList.toggle("hidden", !history);
+      if (history && historyText) historyText.textContent = `正在查看 ${monthDay(activeSession().date)} 的对话`;
+    }
   }
 
   function renderInsightBlock() {
@@ -443,16 +549,53 @@
       </div></div>`);
     }
     if (!parts.length) {
-      parts.push(`<div class="ai-suggestions">${SUGGESTIONS.map((s) => `<button type="button" class="ai-suggest-chip" data-ai-suggest="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join("")}</div>`);
+      if (isHistoryView()) {
+        parts.push('<div class="ai-card-empty ai-history-empty">这一天的对话没有内容。</div>');
+      } else {
+        parts.push(`<div class="ai-suggestions">${SUGGESTIONS.map((s) => `<button type="button" class="ai-suggest-chip" data-ai-suggest="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join("")}</div>`);
+      }
     }
     box.innerHTML = parts.join("");
     updateComposer();
   }
 
+  function renderHistory() {
+    const box = $("ai-chat-history");
+    if (!box) return;
+    if (!nativeApi()) {
+      box.innerHTML = "";
+      box.classList.add("hidden");
+      return;
+    }
+    const list = state.sessions.filter((s) => s.id !== state.sessionId);
+    if (!list.length) {
+      box.innerHTML = "";
+      box.classList.add("hidden");
+      return;
+    }
+    const today = todayStr();
+    const items = list
+      .map((s) => {
+        const isToday = s.date === today;
+        const meta = s.count ? `${s.count} 条消息` : "暂无消息";
+        return `<button type="button" class="ai-history-item" data-ai-session="${escapeHtml(s.id)}">
+          <div class="ai-history-main">
+            <div class="ai-history-date">${escapeHtml(dateLabel(s.date))}${isToday ? '<span class="ai-history-tag">今天</span>' : ""}<span class="ai-history-count">${escapeHtml(meta)}</span></div>
+            <div class="ai-history-preview">${escapeHtml(s.preview || "暂无消息")}</div>
+          </div>
+          <span class="ai-history-open">查看 ›</span>
+        </button>`;
+      })
+      .join("");
+    box.innerHTML = `<div class="section-head ai-history-head"><h2>历史对话</h2><span class="card-note">按天保存 · 点按查看</span></div>
+      <div class="card ai-history-card">${items}</div>`;
+    box.classList.remove("hidden");
+  }
+
   function updateStreamingBubble() {
     const p = ui.pending;
     if (!p || p.mode !== "chat") return;
-    const stick = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 180;
+    const stick = isNearLatest();
     const textEl = $("ai-streaming-text");
     if (textEl) {
       textEl.textContent = p.streamText;
@@ -469,7 +612,7 @@
     }
     const statusEl = $("ai-streaming-status");
     if (statusEl) statusEl.innerHTML = statusRowHtml();
-    if (stick && p.streamText) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+    if (stick && p.streamText) scrollToLatest();
   }
 
   function updateComposer() {
@@ -483,7 +626,7 @@
     } else {
       send.textContent = "发送";
       send.classList.remove("is-stop");
-      send.disabled = !nativeApi() || !input.value.trim();
+      send.disabled = !nativeApi() || isHistoryView() || !input.value.trim();
     }
   }
 
@@ -493,6 +636,7 @@
     renderHeaderMeta();
     renderInsightBlock();
     renderChat();
+    renderHistory();
     updateComposer();
   }
 
@@ -503,9 +647,10 @@
     body.dataset.aiSkeleton = "1";
     body.innerHTML = `
       <div id="ai-view-insight"></div>
-      <div class="section-head ai-chat-section-head"><h2>问问 AI</h2></div>
+      <div class="section-head ai-chat-section-head"><h2>问问 AI</h2><button type="button" class="ai-new-chat-btn" data-ai-action="new-session" aria-label="开启新对话">新对话</button></div>
       <div id="ai-chat-messages" class="ai-chat-messages"></div>
       <div class="ai-chat-footnote">AI 可通过只读工具查询本机健康数据 · 内容仅供参考，不构成医疗建议</div>
+      <div id="ai-chat-history" class="ai-history-section hidden"></div>
       <div class="ai-view-composer">
         <div class="ai-composer-box liquid-glass">
           <div class="ai-composer-row">
@@ -519,8 +664,13 @@
             </button>
           </div>
         </div>
+        <div class="ai-history-composer liquid-glass hidden" id="ai-history-composer">
+          <span class="ai-history-composer-text" id="ai-history-composer-text">正在查看历史对话</span>
+          <button type="button" class="ai-send-btn" id="ai-history-today-btn">回到今天</button>
+        </div>
       </div>`;
     window.__mountGlassSurface?.(body.querySelector(".ai-composer-box"), { size: "small", radius: 28 });
+    window.__mountGlassSurface?.(body.querySelector(".ai-history-composer"), { size: "small", radius: 28 });
     const send = $("ai-chat-send");
     const input = $("ai-chat-input");
     send?.addEventListener("click", () => {
@@ -565,6 +715,30 @@
         haptic("tick");
         const provider = activeProvider();
         if (provider) updateActiveProvider({ thinking: !provider.thinking });
+      } else if (kind === "new-session") {
+        haptic("tick");
+        if (ui.pending && ui.pending.mode === "chat") cancelPending();
+        const res = call("aiNewSession");
+        if (res && res.ok) {
+          loadState();
+          renderAiView();
+          scrollToChat();
+          showToast("已开启新对话");
+        }
+      }
+      return;
+    }
+    const sessionBtn = target.closest("[data-ai-session]");
+    if (sessionBtn) {
+      haptic("tick");
+      if (ui.pending && ui.pending.mode === "chat") cancelPending();
+      const res = call("aiSelectSession", sessionBtn.dataset.aiSession);
+      if (res && res.ok) {
+        loadState();
+        renderAiView();
+        window.scrollTo({ top: 0, behavior: "instant" });
+      } else if (res && res.error) {
+        showToast(res.error);
       }
       return;
     }
@@ -612,6 +786,8 @@
       if (!ui.draft) return;
     } else if (kind === "form-model") {
       if (!ui.draft) return;
+    } else if (kind === "session") {
+      // no native prefetch needed
     } else {
       return;
     }
@@ -695,6 +871,21 @@
       rows = modelRows.join("");
       if (fm && fm.pending) rows += pickerStatusRow("正在从云端获取模型列表…", true);
       else if (!rows) rows = pickerStatusRow("请先在上一页点击「从云端获取模型列表」", false);
+    } else if (picker.kind === "session") {
+      title = "选择对话日期";
+      sub = "按天查看之前的对话";
+      const today = todayStr();
+      if (!state.sessions.length) {
+        rows = pickerStatusRow("还没有历史对话", false);
+      } else {
+        rows = state.sessions
+          .map((s) => {
+            const label = s.date === today ? `今天 · ${monthDay(s.date)}` : dateLabel(s.date);
+            const meta = s.preview || (s.count ? `${s.count} 条消息` : "暂无消息");
+            return pickerRow(label, meta, s.id === state.sessionId, `data-picker-session="${escapeHtml(s.id)}"`);
+          })
+          .join("");
+      }
     }
     if (titleEl) titleEl.textContent = title;
     if (subEl) {
@@ -754,6 +945,25 @@
         const model = option.dataset.pickerFormModel;
         closeModal(dialog).then(() => setFormModel(model));
       }
+    } else if (picker.kind === "session") {
+      const option = target.closest("[data-picker-session]");
+      if (option) {
+        haptic("tick");
+        const id = option.dataset.pickerSession;
+        closeModal(dialog).then(() => selectSessionById(id));
+      }
+    }
+  }
+
+  function selectSessionById(id) {
+    if (!id) return;
+    if (ui.pending && ui.pending.mode === "chat") cancelPending();
+    const res = call("aiSelectSession", id);
+    if (res && res.ok) {
+      loadState();
+      renderAiView();
+    } else if (res && res.error) {
+      showToast(res.error);
     }
   }
 
@@ -833,8 +1043,24 @@
     const input = $("ai-chat-input");
     const text = String(rawText != null ? rawText : input ? input.value : "").trim();
     if (!text || ui.pending) return;
+    if (isHistoryView()) {
+      showToast("正在查看历史对话，请先回到今天或开启新对话");
+      return;
+    }
     const res = call("aiStart", JSON.stringify({ mode: "chat", text }));
     if (!res || !res.ok) {
+      if (res && res.error === "history") {
+        const ensured = call("aiEnsureSession");
+        if (ensured && ensured.ok) {
+          loadState();
+          if (!isHistoryView()) {
+            sendChat(text);
+            return;
+          }
+        }
+        showToast("正在查看历史对话，请先回到今天或开启新对话");
+        return;
+      }
       handleStartFailure(res && res.error, () => sendChat(text));
       return;
     }
@@ -845,7 +1071,7 @@
     ui.pending = { requestId: res.requestId, mode: "chat", userText: text, streamText: "", reasoning: "", tools: [], status: "thinking" };
     renderCard();
     if (isViewActive()) renderAiView();
-    requestAnimationFrame(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    requestAnimationFrame(() => scrollToLatest(true));
   }
 
   function cancelPending() {
@@ -857,6 +1083,13 @@
 
   function handleEvent(ev) {
     if (!ev || typeof ev !== "object") return;
+    if (Array.isArray(window.__aiEventHooks)) {
+      for (const hook of window.__aiEventHooks) {
+        try {
+          if (hook(ev)) return;
+        } catch (_) {}
+      }
+    }
     if (ev.type === "test") {
       const id = ui.testRequests[ev.requestId];
       if (id) {
@@ -927,19 +1160,29 @@
       case "message":
         if (ev.message) state.transcript.push(ev.message);
         break;
-      case "done":
+      case "done": {
+        const stick = isNearLatest();
         ui.pending = null;
         loadState();
         renderCard();
-        if (isViewActive()) renderAiView();
+        if (isViewActive()) {
+          renderAiView();
+          if (stick) requestAnimationFrame(() => scrollToLatest(true));
+        }
         break;
-      case "error":
+      }
+      case "error": {
+        const stick = isNearLatest();
         ui.pending = null;
         if (ev.code !== "cancelled") showToast(ev.message || "请求失败");
         loadState();
         renderCard();
-        if (isViewActive()) renderAiView();
+        if (isViewActive()) {
+          renderAiView();
+          if (stick) requestAnimationFrame(() => scrollToLatest(true));
+        }
         break;
+      }
       default:
         break;
     }
@@ -1443,6 +1686,7 @@
     }
     if (target.closest("#ai-clear-transcript")) {
       call("aiClearTranscript");
+      call("aiEnsureSession");
       loadState();
       renderSettings();
       if (isViewActive()) renderAiView();
@@ -1495,6 +1739,19 @@
     $("ai-view-subline")?.addEventListener("click", () => {
       haptic("tick");
       openPicker("model");
+    });
+    $("ai-history-bar")?.addEventListener("click", () => {
+      haptic("tick");
+      openPicker("session");
+    });
+    $("ai-history-today-btn")?.addEventListener("click", () => {
+      haptic("tick");
+      const res = call("aiEnsureSession");
+      if (res && res.ok) {
+        loadState();
+        renderAiView();
+        scrollToChat();
+      }
     });
 
     const settings = $("ai-settings-dialog");
@@ -1603,6 +1860,15 @@
       if (!loadState()) return;
       renderAiView();
     };
+    // Called whenever the AI page opens: a new day starts a fresh conversation automatically.
+    window.__onAiViewOpened = () => {
+      if (!nativeApi()) return;
+      const res = call("aiEnsureSession");
+      if (res && res.ok) loadState();
+    };
+    // Shared helpers for the training-plan module and other features that reuse the AI provider settings.
+    window.__aiAskConsent = (retry) => askConsent(retry);
+    window.__aiOpenSettings = (view) => openSettings(view === "edit" ? "edit" : "list");
     loadState();
     renderCard();
     ensureViewSkeleton();

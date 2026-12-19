@@ -2785,6 +2785,7 @@
     const view = $("ai-insight-view");
     const renderView = () => {
       if (!restoringNavigation) view?.classList.remove("no-anim-replay");
+      window.__onAiViewOpened?.();
       window.__renderAiView?.();
     };
     if (originMeta && view) {
