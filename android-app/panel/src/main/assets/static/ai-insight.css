@@ -1,5 +1,5 @@
-/* AI 解读：摘要页卡片、全屏对话面板与服务商设置。
-   面板与弹窗复用应用现有的液态玻璃组件：.detail-nav-bar / .card / .liquid-glass / .glass-modal-*。 */
+/* AI 解读：摘要页卡片、原生视图栈详情页、模型选择与服务商设置。
+   页面本体使用应用现有的 .detail-nav-bar / .detail-body / .card / .liquid-glass / .glass-modal-* 组件。 */
 
 /* ---------- Summary card ---------- */
 
@@ -9,39 +9,38 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.ai-card-head {
-  display: flex;
+/* Same header pattern as the 睡眠与分期 hero card: tinted icon tile + label on the left. */
+.ai-insight-card .ai-card-head {
+  margin-bottom: 0;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
-.ai-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--text);
-}
-
-.ai-card-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  color: var(--apple-blue);
-  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+.ai-insight-card .hero-cat {
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
-.ai-card-icon svg {
-  width: 15px;
-  height: 15px;
+.ai-insight-card .cat-dot svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ai-insight-card .ai-card-badges {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-insight-card .ai-status-badge {
+  height: 22px;
+  font-size: 11.5px;
+  padding: 0 8px 0 6px;
+  gap: 3px;
+}
+
+.ai-insight-card .ai-status-badge svg {
+  width: 12px;
+  height: 12px;
 }
 
 .ai-card-badges {
@@ -133,77 +132,48 @@
   to { transform: rotate(360deg); }
 }
 
-/* ---------- Full-screen panel ---------- */
+/* ---------- AI view body ---------- */
 
-/* While the panel is open the page behind it is hidden so the dialog shows only the app's
-   gradient background, the same way the built-in detail views do. */
-.app-shell.ai-panel-open > :is(.sidebar, #mobile-header, #bottom-dock, #ptr-indicator) {
-  visibility: hidden;
+.ai-controls-card {
+  padding: 4px 16px;
 }
 
-.app-shell.ai-panel-open .main-content > .tab-panel {
-  visibility: hidden;
-}
-
-.ai-panel-dialog {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  overflow: hidden;
-}
-
-.ai-panel-dialog::backdrop {
-  background: transparent;
-}
-
-.ai-panel-shell {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  max-width: 820px;
-  margin: 0 auto;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ai-panel-dialog[open] .ai-panel-shell {
-    animation: ai-panel-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  }
-}
-
-@keyframes ai-panel-enter {
-  from { opacity: 0; transform: translateY(18px) scale(0.985); }
-}
-
-.ai-panel-nav {
+.ai-control-row {
   position: relative;
-  top: auto;
-  margin: 0;
-  padding: calc(8px + var(--safe-top, 0px)) 10px 6px;
-  background: transparent;
-  flex-shrink: 0;
+  padding: 12px 0;
+  flex-wrap: nowrap;
 }
 
-.ai-panel-scroll {
+.ai-control-row + .ai-control-row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--hairline);
+}
+
+.ai-control-label {
+  min-width: 0;
   flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  padding: 4px max(14px, var(--safe-right, 0px)) 18px max(14px, var(--safe-left, 0px));
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 
-/* Uses .card for the liquid glass material; these rules only adjust the layout. */
+.ai-control-row .row-sub {
+  line-height: 1.45;
+}
+
+.ai-control-model {
+  max-width: 58%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-chat-section-head {
+  margin: 8px 2px 0;
+}
+
 .ai-section-card {
   display: flex;
   flex-direction: column;
@@ -226,6 +196,23 @@
   font-weight: 700;
 }
 
+.ai-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+  flex-shrink: 0;
+}
+
+.ai-card-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
 .ai-insight-detail {
   font-size: 14px;
   line-height: 1.65;
@@ -238,6 +225,12 @@
 .ai-md-h:first-child { margin-top: 0; }
 .ai-md-list { margin: 0 0 8px; padding-left: 20px; }
 .ai-md-list li { margin: 3px 0; }
+.ai-md-hr { border: 0; border-top: 1px solid var(--hairline); margin: 10px 0; }
+.ai-md-table-wrap { overflow-x: auto; margin: 0 0 10px; -webkit-overflow-scrolling: touch; }
+.ai-md-table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 1.5; }
+.ai-md-table th, .ai-md-table td { padding: 6px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
+.ai-md-table th { font-weight: 700; color: var(--text-2); white-space: nowrap; }
+.ai-md-table tr:last-child td { border-bottom: 0; }
 .ai-insight-detail code,
 .ai-bubble-text code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -247,10 +240,57 @@
   background: var(--seg-bg);
 }
 
+.ai-reasoning {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.ai-reasoning > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 2px 0;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ai-reasoning > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ai-reasoning > summary::before {
+  content: "▸";
+  font-size: 11px;
+  transition: transform 0.15s ease;
+}
+
+.ai-reasoning[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.ai-reasoning-text {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: rgba(120, 120, 128, 0.08);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+:root[data-theme="dark"] .ai-reasoning-text {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 .ai-insight-actions {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .ai-btn {
@@ -287,48 +327,6 @@
 }
 
 /* ---------- Chat ---------- */
-
-.ai-chat-block {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex: 1;
-}
-
-.ai-chat-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 0 2px;
-}
-
-.ai-chat-head h2 {
-  margin: 0;
-  font-size: 19px;
-  font-weight: 700;
-}
-
-.ai-chat-hint {
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.ai-provider-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(120, 120, 128, 0.12);
-}
 
 .ai-chat-messages {
   display: flex;
@@ -378,7 +376,7 @@
   white-space: pre-wrap;
 }
 
-/* Assistant bubbles carry the .card class for the glass material; adjust shape only. */
+/* Assistant bubbles carry the .card class for the liquid glass material; adjust shape only. */
 .ai-bubble-assistant {
   padding: 11px 14px;
   border-radius: 20px;
@@ -386,6 +384,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  align-items: stretch;
 }
 
 .ai-bubble-text {
@@ -427,12 +426,7 @@
   color: var(--text-2);
 }
 
-/* ---------- Composer ---------- */
-
-.ai-composer {
-  flex-shrink: 0;
-  padding: 8px max(14px, var(--safe-right, 0px)) calc(8px + var(--safe-bottom, 0px)) max(14px, var(--safe-left, 0px));
-}
+/* ---------- Composer (docked at the bottom of the AI view) ---------- */
 
 .ai-composer-box {
   position: relative;
@@ -440,7 +434,12 @@
   align-items: flex-end;
   gap: 8px;
   padding: 6px 6px 6px 16px;
-  border-radius: 24px;
+  border-radius: 28px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .06), 0 4px 14px rgb(0 0 0 / .12);
+}
+
+:root[data-theme="dark"] .ai-composer-box {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .06), 0 4px 16px rgb(0 0 0 / .45);
 }
 
 .ai-chat-input {
@@ -475,10 +474,10 @@
 .ai-send-btn:disabled { opacity: 0.4; cursor: default; }
 .ai-send-btn.is-stop { background: var(--apple-red); }
 
-.ai-composer-note {
-  margin-top: 6px;
+.ai-chat-footnote {
+  padding: 2px 0 6px;
   text-align: center;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--text-3);
 }
 
@@ -589,6 +588,11 @@
   background: color-mix(in srgb, var(--apple-green) 15%, transparent);
 }
 
+.ai-thinking-tag {
+  color: var(--apple-blue);
+  background: color-mix(in srgb, var(--apple-blue) 15%, transparent);
+}
+
 .ai-provider-sub {
   margin-top: 3px;
   font-size: 12px;
@@ -657,6 +661,26 @@
   padding-right: 34px;
 }
 
+.ai-model-fetch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: -2px;
+}
+
+.ai-model-fetch-row .ios-btn-secondary {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.ai-model-fetch-row .ai-field-hint {
+  margin-top: 0;
+  flex: 1;
+  min-width: 120px;
+}
+
 .ai-form-actions {
   display: flex;
   justify-content: flex-end;
@@ -684,8 +708,15 @@
   flex-shrink: 0;
 }
 
+.ai-model-extra {
+  border-top: 1px solid var(--hairline);
+  margin-top: 4px;
+}
+
 @media (max-width: 540px) {
   .ai-provider-row { flex-direction: column; }
   .ai-provider-actions { max-width: none; justify-content: flex-start; }
   .ai-bubble { max-width: 92%; }
+  .ai-control-row { flex-wrap: wrap; }
+  .ai-control-model { max-width: 100%; }
 }

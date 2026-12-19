@@ -37,6 +37,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.health.connect.client.PermissionController
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -67,7 +68,12 @@ class PanelActivity : ComponentActivity() {
     private var progressDialog: AlertDialog? = null
     private lateinit var backCallback: OnBackPressedCallback
     private lateinit var ai: AiController
+    private lateinit var hc: HealthConnectController
     private var lastSyncRevision = -1
+
+    private val hcPermissionLauncher = registerForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { _ -> if (::hc.isInitialized) hc.onPermissionsResult() }
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) inspectSource(uri)
@@ -143,11 +149,33 @@ class PanelActivity : ComponentActivity() {
         database = File(noBackupFilesDir, "panel.sqlite")
         ai = AiController(
             applicationContext,
-            { name, arguments -> panelPython(applicationContext).callAttr("mcp_read", database.path, name, arguments.toString()).toString() },
+            { name, arguments ->
+                try {
+                    panelPython(applicationContext).callAttr("mcp_read", database.path, name, arguments.toString()).toString()
+                } catch (error: Exception) {
+                    android.util.Log.w("AiTools", "tool $name failed with $arguments", error)
+                    throw error
+                }
+            },
         ) { event ->
             runOnUiThread {
                 if (!isDestroyed && !isFinishing && ::web.isInitialized) {
                     web.evaluateJavascript("window.__onAiEvent && window.__onAiEvent($event)", null)
+                }
+            }
+        }
+        hc = HealthConnectController(
+            applicationContext,
+            { sinceMs -> panelPython(applicationContext).callAttr("health_connect_export", database.path, sinceMs).toString() },
+            { permissions ->
+                runOnUiThread {
+                    if (!isDestroyed && !isFinishing) runCatching { hcPermissionLauncher.launch(permissions) }
+                }
+            },
+        ) { event ->
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && ::web.isInitialized) {
+                    web.evaluateJavascript("window.__onHcEvent && window.__onHcEvent($event)", null)
                 }
             }
         }
@@ -195,6 +223,7 @@ class PanelActivity : ComponentActivity() {
                     val dataChanged = lastSyncRevision >= 0 && state.revision > lastSyncRevision && !state.busy
                     lastSyncRevision = state.revision
                     if (dataChanged && ::ai.isInitialized) ai.maybeAutoUpdate(dataChanged = true)
+                    if (dataChanged && ::hc.isInitialized) hc.maybeAutoWrite()
                 }
             }
         }
@@ -216,6 +245,7 @@ class PanelActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::ai.isInitialized) ai.shutdown()
+        if (::hc.isInitialized) hc.shutdown()
         progressDialog?.dismiss()
         if (::web.isInitialized) {
             web.removeJavascriptInterface("__panelNative")
@@ -494,6 +524,14 @@ class PanelActivity : ComponentActivity() {
             .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "测试失败") }.toString()
 
         @JavascriptInterface
+        fun aiListModels(id: String): String = runCatching { ai.listModels(id) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "获取失败") }.toString()
+
+        @JavascriptInterface
+        fun aiFetchModels(json: String): String = runCatching { ai.fetchModels(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "获取失败") }.toString()
+
+        @JavascriptInterface
         fun aiStart(json: String): String = runCatching { ai.start(JSONObject(json)) }
             .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "启动失败") }.toString()
 
@@ -502,6 +540,21 @@ class PanelActivity : ComponentActivity() {
             ai.cancel()
             return """{"ok":true}"""
         }
+
+        @JavascriptInterface
+        fun hcState(): String = hc.state().toString()
+
+        @JavascriptInterface
+        fun hcSaveConfig(json: String): String = runCatching { hc.saveConfig(JSONObject(json)) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "保存失败") }.toString()
+
+        @JavascriptInterface
+        fun hcRequestPermissions(): String = runCatching { hc.requestPermissions() }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "无法请求权限") }.toString()
+
+        @JavascriptInterface
+        fun hcWrite(mode: String): String = runCatching { hc.write(mode) }
+            .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "写入失败") }.toString()
     }
 
     private fun handleLocalApi(path: String, uri: Uri): WebResourceResponse {

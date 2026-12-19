@@ -405,6 +405,13 @@ def mcp_read(database, tool, arguments):
                           separators=(",", ":"), allow_nan=False)
 
 
+def health_connect_export(database_path, since_ms=0):
+    """Records shaped for Android Health Connect (see health_connect.py)."""
+    from health_connect import export_records
+    with _db_lock:
+        return export_records(database_path, int(since_ms or 0))
+
+
 def research_cipher_apk_range(apk):
     import struct
     import zipfile

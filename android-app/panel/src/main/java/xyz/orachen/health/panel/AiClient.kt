@@ -58,6 +58,8 @@ internal interface AiTransport {
         baseUrl: String,
         apiKey: String?,
         model: String,
+        preset: String,
+        thinking: Boolean,
         messages: JSONArray,
         tools: JSONArray,
         onEvent: (AiStreamEvent) -> Unit,
@@ -71,13 +73,15 @@ internal class HttpAiTransport : AiTransport {
         baseUrl: String,
         apiKey: String?,
         model: String,
+        preset: String,
+        thinking: Boolean,
         messages: JSONArray,
         tools: JSONArray,
         onEvent: (AiStreamEvent) -> Unit,
     ): AiTurnResult {
         val endpoint = runCatching { AiPresets.endpoint(baseUrl) }
             .getOrElse { throw AiException("config", it.message ?: "接口地址不正确") }
-        val payload = buildRequest(model, messages, tools)
+        val payload = buildRequest(model, messages, tools, preset, thinking)
         val connection = try {
             (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -135,11 +139,18 @@ internal class HttpAiTransport : AiTransport {
     }
 
     companion object {
-        fun buildRequest(model: String, messages: JSONArray, tools: JSONArray): JSONObject {
+        fun buildRequest(
+            model: String,
+            messages: JSONArray,
+            tools: JSONArray,
+            preset: String = "custom",
+            thinking: Boolean = false,
+        ): JSONObject {
             val body = JSONObject().put("model", model).put("messages", messages).put("stream", true)
             if (tools.length() > 0) {
                 body.put("tools", tools).put("tool_choice", "auto")
             }
+            AiPresets.applyThinking(body, preset, thinking)
             return body
         }
     }
