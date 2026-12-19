@@ -42,6 +42,12 @@ class AiPresetsTest {
         val json = AiPresets.presetsJson()
         assertEquals(AiPresets.all.size, json.length())
         assertTrue(json.getJSONObject(0).has("baseUrl"))
+        // Models are fetched from each provider's cloud /models endpoint; no preset ships model names.
+        for (i in 0 until json.length()) {
+            val row = json.getJSONObject(i)
+            assertTrue(!row.has("models"))
+            assertTrue(!row.has("defaultModel"))
+        }
     }
 
     @Test fun mcpProtocolExposesCleanOpenAiToolDefinitions() {

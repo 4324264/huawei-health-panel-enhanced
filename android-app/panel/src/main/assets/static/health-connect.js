@@ -167,8 +167,8 @@
     dialog.classList.add("is-closing");
     if (surface && !reduced && surface.animate) {
       const animation = surface.animate(
-        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(10px) scale(.97)" }],
-        { duration: 180, easing: "ease-in", fill: "forwards" }
+        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(12px) scale(.96)" }],
+        { duration: 200, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" }
       );
       await animation.finished.catch(() => {});
       animation.cancel();

@@ -58,14 +58,26 @@
 
 ### 3. 可选 AI 解读（默认关闭，数据只发送给你配置的服务商）
 - **摘要页「AI 解读」卡片**：位于「摘要 → 准备度」卡片下方，与其他卡片保持一致的间距与 Liquid Glass 材质。收起时显示图标 + 「AI 解读」标题、AI 解读总结，以及右侧根据解读内容生成的状态提示徽标（睡眠、恢复、训练负荷、静息心率等，分级为良好 / 留意 / 异常 / 中性）。点按展开全屏对话面板，风格与应用其他详情页一致（玻璃导航栏、玻璃卡片、液态玻璃输入栏）。
-- **像接入 MCP 服务一样与 AI 对话**：应用内 AI 与 `PanelMcpService` 共用同一套只读健康工具（`PanelMcpProtocol` 的 9 个工具），由 Kotlin 原生层执行 OpenAI 兼容的 `tools` 多轮调用回路——模型按需查询健康概览、每日摘要、单日详情、指标详情、训练、睡眠、心电图与专业洞察后再作答。生成今日解读时会预取近 30 天概览与专业洞察作为上下文，并输出结构化 JSON（总结 + 状态分级 + Markdown 详情）。对话支持流式输出、工具调用徽标与停止生成。
-- **可自定义 AI 服务商**：在「更多 → AI 解读」中管理。内置 OpenAI 兼容预设：DeepSeek、通义千问、智谱 GLM、Moonshot Kimi、豆包、硅基流动、OpenAI、Google Gemini、Ollama 本地（仅 `127.0.0.1` / `localhost` 放行明文 HTTP）以及任意自定义 OpenAI 兼容接口；支持添加多个服务商、切换当前、测试连接、编辑与删除。
+- **原生视图栈详情页**：点开「AI 解读」卡片会以与应用其他详情页相同的容器变换动画打开全屏页面；「AI 解读」标题下方用一行小字显示当前服务商 · 模型 · 思考模式（点按可切换模型），底部输入框为悬浮液态玻璃胶囊，内置「思考模式」开关。
+- **像接入 MCP 服务一样与 AI 对话**：应用内 AI 与 `PanelMcpService` 共用同一套只读健康工具（`PanelMcpProtocol` 的 9 个工具），由 Kotlin 原生层执行 OpenAI 兼容的 `tools` 多轮调用回路——模型按需查询健康概览、每日摘要、单日详情、指标详情、训练、睡眠、心电图与专业洞察后再作答。生成今日解读时会预取近 30 天概览与专业洞察作为上下文，并输出结构化 JSON（总结 + 状态分级 + Markdown 详情）。对话支持流式输出、工具调用徽标、Markdown 表格与停止生成；`get_metric_detail` 在工具定义中带合法指标枚举，避免模型臆造指标名导致调用失败。
+- **可自定义 AI 服务商与云端模型列表**：在「更多 → AI 解读」中管理。内置 OpenAI 兼容服务商预设：DeepSeek、通义千问、智谱 GLM、Moonshot Kimi、豆包、硅基流动、OpenAI、Google Gemini、Ollama 本地（仅 `127.0.0.1` / `localhost` 放行明文 HTTP）以及任意自定义 OpenAI 兼容接口；支持添加多个服务商、切换当前、测试连接、编辑与删除。**应用不内置任何模型名称**：模型列表通过服务商 `GET /models` 从云端实时获取，并显示在应用同款液态玻璃选择面板中（服务商类型选择同样使用玻璃面板，不使用系统原生下拉框）；获取失败时可手动输入模型名称。
+- **思考模式**：每个服务商可单独开启/关闭，AI 解读页输入框处也可随时切换；按服务商附加对应参数（DeepSeek / 智谱 / Kimi / 豆包 `thinking.type`，通义 / 硅基流动 `enable_thinking`，OpenAI / Gemini / Ollama `reasoning_effort`），思考过程（`reasoning_content`）以可折叠区块展示。
 - **隐私边界**：功能默认关闭，不开启时不会发起任何外部网络请求。首次生成或提问时会弹出授权说明，明确告知将把哪些健康数据发送给哪个服务商；只有在你同意并主动点击生成或提问时才会联网；可随时在设置中撤回授权。API Key 使用独立的 AndroidKeyStore 密钥（AES-256-GCM）加密保存在应用私有目录，网页层只能看到「是否已保存」；对话与解读结果同样只保存在本机，可在设置中清除。可选的「数据更新后自动生成解读」默认关闭（最长每 30 分钟一次）。
 - AI 生成内容仅供参考，不构成医疗建议。
 
-### 4. 配套独立解密工具与工程模块
+### 4. Health Connect 写入（可选）
+- 在「更多 → Health Connect」中授权并管理：支持把本机健康数据写入 Android Health Connect（步数、距离、活动热量、基础代谢、心率、静息心率、HRV、血氧、呼吸频率、睡眠、运动、身体成分、体温共 13 类），每类可单独开关。
+- 写入时机：同步到新数据后自动增量写入（按记录 ID + 版本号幂等更新，不产生重复记录）以及手动「立即写入」「重新写入全部」；所有记录以本应用名义写入，仅本机流转。
+- 需要系统安装 Health Connect（或在 Android 14+ 系统设置中启用），并提供权限说明页（`ACTION_SHOW_PERMISSIONS_RATIONALE`）。
+
+### 5. 本地网页服务（电脑浏览器打开网页版 / 桌面版视图）
+- 在「更多 → 本地网页服务」中一键开启：应用内运行只读 HTTP 服务（默认端口 `18766`，前台服务常驻通知），把面板自身的网页界面、只读仪表盘 API 与同步状态提供给电脑浏览器。电脑端会以桌面布局（侧边栏）打开同一套仪表盘。
+- 访问方式：默认仅绑定 `127.0.0.1`，可在手机浏览器打开，或通过 USB 端口转发（`adb forward tcp:18766 tcp:18766`）后在电脑打开 `http://127.0.0.1:18766/`；也可开启「允许局域网访问」后在同一 Wi-Fi 下打开手机局域网地址。界面会显示当前可用地址并支持一键复制。
+- 只读与安全边界：仅提供只读面板接口（同步、导出、AI 解读、Health Connect 等仍需在手机上操作）；校验 `Host` 与 `Origin` 头防止 DNS 重绑定与跨站请求；网页模式注入最小原生桥，在桌面端点击手机专属功能会提示「请在手机上的 Health Panel 内操作」。
+
+### 6. 配套独立解密工具与工程模块
 - [`decrypt_db.py`](decrypt_db.py)：独立 Python CLI 工具，支持通过 OpenSSL `libcrypto`（`ctypes`）离线解密华为运动健康 `hihealth_003.db`（SQLCipher 4：`PBKDF2-HMAC-SHA512`、`page_size=4096`、`reserve=80`），并可选 `--recover-key` 与 `--verify-all-hmac`。
-- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.2.0`（`versionCode = 64`）。
+- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.3.0`（`versionCode = 67`）。
 - [`android-app/offline`](android-app/offline)：轻量原生离线壳模块（Jetpack Compose + COUI-Kit + C 原生密钥恢复助推器）。
 - [`android-app/app`](android-app/app)：早期示例容器模块（已脱敏，域名与路径均为示例占位）。
 
@@ -176,6 +188,8 @@ python3 decrypt_db.py \
 # 1. 前端脚本语法检查
 node --check android-app/panel/src/main/assets/static/app.js
 node --check android-app/panel/src/main/assets/static/ai-insight.js
+node --check android-app/panel/src/main/assets/static/health-connect.js
+node --check android-app/panel/src/main/assets/static/web-server.js
 node --check android-app/panel/src/main/assets/static/body-anatomy.js
 
 # 2. Python 分析、睡眠/ECG 导入与只读 MCP 适配器单元测试
@@ -227,6 +241,15 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ---
 
 ## 更新日志
+
+### `v1.3.0`（`versionCode = 67`）
+
+- **摘要 / 浏览「自定义」**：顶栏夜间模式按钮旁的圆形液态玻璃图标按钮（自绘滑块图标，开启/关闭外观一致，无额外颜色标识），支持对摘要页与浏览页的每个板块 / 项目单独开关显示与上移 / 下移排序；关闭自定义恢复默认顺序与全部显示，设置仅保存在本机。
+- **AI 解读界面与模型**：AI 解读页改为应用原生视图栈页面（容器变换动画、玻璃导航栏、玻璃卡片、悬浮液态玻璃输入框）；顶部标题下方仅用一行小字显示「服务商 · 模型 · 思考模式」，点击打开同款玻璃模型选择面板；思考模式开关移入输入框内。移除全部预设模型名称，模型列表改为通过服务商 `/models` 接口从云端实时获取；服务商类型选择也改为应用玻璃选择面板（无系统原生下拉框）；各弹窗统一为应用液态玻璃样式。
+- **AI 解读工具调用修复**：`get_metric_detail` 工具定义增加合法指标枚举并在系统提示中说明有效指标与日期参数，修复模型臆造指标名导致的「每日摘要 / 指标详情 · 失败」徽标。
+- **Health Connect 写入**：在「更多 → Health Connect」中授权并管理，支持 13 类健康数据写入，自动（同步后增量）+ 手动「立即写入 / 重新写入全部」。
+- **本地网页服务**：在「更多 → 本地网页服务」中开启后，可在电脑浏览器打开面板的网页版 / 桌面版视图；默认仅本机 `127.0.0.1:18766`，支持 USB `adb forward` 与可选的局域网访问，界面显示地址并可复制。
+- **细节修复**：统一新弹窗的间距与卡片样式；弹窗背景直接以模糊状态出现（无透明→模糊过渡），弹窗本体保留打开 / 关闭动画（仅位移与缩放，玻璃材质从第一帧即完整显示）；弹窗打开期间隐藏悬浮同步状态胶囊，同步时主内容位移动画不再影响弹窗遮罩，详情页顶栏不再被同步胶囊遮挡。
 
 ### `v1.2.0`（`versionCode = 64`）
 

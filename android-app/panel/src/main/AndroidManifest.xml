@@ -38,6 +38,9 @@
         <service android:name=".PanelMcpService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service android:name=".PanelWebService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <activity android:name=".PanelActivity"
             android:enableOnBackInvokedCallback="false"
             android:exported="true">

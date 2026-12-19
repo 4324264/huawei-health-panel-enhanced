@@ -45,8 +45,8 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="/icon.png?v=1">
   <link rel="stylesheet" href="/static/dashboard-glass.css?v=1">
-  <link rel="stylesheet" href="/static/style.css?v=107">
-  <link rel="stylesheet" href="/static/ai-insight.css?v=2">
+  <link rel="stylesheet" href="/static/style.css?v=114">
+  <link rel="stylesheet" href="/static/ai-insight.css?v=3">
   <link rel="stylesheet" href="/static/vendor/leaflet.css">
 </head>
 <body>
@@ -210,6 +210,10 @@
               <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
             </button>
           </div>
+          <button id="ai-view-subline" class="ai-view-subline" type="button" aria-label="切换模型或管理服务商">
+            <span id="ai-view-subline-text"></span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>
+          </button>
           <div id="ai-view-body" class="detail-body"></div>
         </div>
       </section>
@@ -463,6 +467,10 @@
               <button class="liquid-pill pill-action-btn" id="mcp-service-settings" type="button">管理</button>
             </div>
             <div class="settings-row settings-row-action">
+              <div><div class="row-title">本地网页服务</div><div class="row-sub">开启后在电脑浏览器打开网页版 / 桌面版视图</div></div>
+              <button class="liquid-pill pill-action-btn" id="web-service-settings" type="button">管理</button>
+            </div>
+            <div class="settings-row settings-row-action">
               <div><div class="row-title">AI 解读</div><div class="row-sub">读取健康摘要并对话，支持自定义 AI 服务商</div></div>
               <button class="liquid-pill pill-action-btn" id="ai-service-settings" type="button">管理</button>
             </div>
@@ -565,6 +573,18 @@
             <button type="button" class="glass-modal-close-btn" id="hc-close">完成</button>
           </div>
           <div class="ai-modal-scroll" id="hc-content"></div>
+        </div>
+      </dialog>
+      <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
+
+      <!-- 本地网页服务 -->
+      <dialog id="web-dialog" class="glass-modal-dialog ai-modal-dialog" aria-labelledby="web-title">
+        <div class="glass-modal-surface">
+          <div class="glass-modal-header">
+            <h2 id="web-title" class="glass-modal-title">本地网页服务</h2>
+            <button type="button" class="glass-modal-close-btn" id="web-close">完成</button>
+          </div>
+          <div class="ai-modal-scroll" id="web-content"></div>
         </div>
       </dialog>
       <div class="glass-modal-backdrop ai-modal-backdrop" aria-hidden="true"></div>
@@ -780,8 +800,9 @@
   <script src="/static/vendor/leaflet.js"></script>
   <script defer src="/static/dashboard-glass.js?v=15"></script>
   <script src="/static/body-anatomy.js?v=1"></script>
-  <script src="/static/app.js?v=128"></script>
-  <script src="/static/ai-insight.js?v=2"></script>
-  <script src="/static/health-connect.js?v=1"></script>
+  <script src="/static/app.js?v=129"></script>
+  <script src="/static/ai-insight.js?v=5"></script>
+  <script src="/static/health-connect.js?v=2"></script>
+  <script src="/static/web-server.js?v=3"></script>
 </body>
 </html>

@@ -435,6 +435,37 @@ class PanelActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun webState(): String {
+            val config = PanelWebSettings.config(applicationContext)
+            val status = PanelWebService.status
+            val active = status == PanelWebService.Status.RUNNING || status == PanelWebService.Status.STARTING
+            return JSONObject().put("port", config.port).put("lan", config.lan)
+                .put("active", active)
+                .put("status", status.name.lowercase())
+                .put("status_label", status.label)
+                .put("url", config.loopbackUrl())
+                .put("lan_url", config.lanUrl() ?: JSONObject.NULL)
+                .put("lan_ip", PanelWebSettings.Config.lanIp() ?: JSONObject.NULL)
+                .toString()
+        }
+
+        @JavascriptInterface
+        fun webAction(action: String) = runOnUiThread {
+            if (!isDestroyed && !isFinishing) performWebAction(action)
+        }
+
+        @JavascriptInterface
+        fun saveWebConfig(port: Int, lan: Boolean) = runOnUiThread {
+            if (isDestroyed || isFinishing || port !in 1024..65535) return@runOnUiThread
+            if (PanelWebService.status in setOf(PanelWebService.Status.RUNNING, PanelWebService.Status.STARTING)) {
+                notifyUser("请先停止网页服务")
+            } else {
+                PanelWebSettings.save(this@PanelActivity, PanelWebSettings.Config(port, lan))
+                notifyUser("网页服务设置已保存")
+            }
+        }
+
+        @JavascriptInterface
         fun vibrate(durationMs: Int) {
             val ms = durationMs.coerceIn(4, 30).toLong()
             val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -728,6 +759,23 @@ class PanelActivity : ComponentActivity() {
                     copySensitive(this, "SQLCipher 密钥", key)
                     notifyUser("密钥已复制")
                 }
+            }
+        }
+    }
+
+    private fun performWebAction(action: String) {
+        val service = Intent(this, PanelWebService::class.java)
+        when (action) {
+            "start" -> runCatching { startForegroundService(service) }
+                .onSuccess {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 18766)
+                }
+                .onFailure { notifyUser("无法启动网页服务") }
+            "stop" -> {
+                stopService(service)
+                notifyUser("正在停止网页服务")
             }
         }
     }
