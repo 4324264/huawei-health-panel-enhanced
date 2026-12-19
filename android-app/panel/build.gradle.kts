@@ -4,6 +4,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
@@ -17,6 +18,8 @@ plugins {
     id("com.chaquo.python") version "17.2.0"
 }
 
+data class NdkCompiler(val path: String, val targetArgs: List<String>)
+
 abstract class CompileKeyRecoverNativeTask : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -24,6 +27,9 @@ abstract class CompileKeyRecoverNativeTask : DefaultTask() {
 
     @get:Input
     abstract val clangPath: Property<String>
+
+    @get:Input
+    abstract val targetArgs: ListProperty<String>
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -39,21 +45,19 @@ abstract class CompileKeyRecoverNativeTask : DefaultTask() {
         abiDir.mkdirs()
         val outBin = File(abiDir, "libhwh_keyrecover.so")
 
-        val process = ProcessBuilder(
-            clang,
-            "-O2",
-            "-s",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-std=c11",
-            "-fPIE",
-            "-pie",
-            "-Wl,-z,max-page-size=16384",
-            "-o",
-            outBin.absolutePath,
-            src.absolutePath,
-        )
+        val command = buildList {
+            add(clang)
+            addAll(targetArgs.get())
+            addAll(
+                listOf(
+                    "-O2", "-s", "-Wall", "-Wextra", "-Werror", "-std=c11", "-fPIE", "-pie",
+                    "-Wl,-z,max-page-size=16384",
+                    "-o", outBin.absolutePath,
+                    src.absolutePath,
+                ),
+            )
+        }
+        val process = ProcessBuilder(command)
             .redirectErrorStream(true)
             .start()
 
@@ -65,7 +69,7 @@ abstract class CompileKeyRecoverNativeTask : DefaultTask() {
     }
 }
 
-fun resolveNdkClang(rootDir: File): String {
+fun resolveNdkClang(rootDir: File): NdkCompiler {
     val sdkCandidates = buildList {
         System.getenv("ANDROID_HOME")?.takeIf { it.isNotBlank() }?.let { add(File(it)) }
         System.getenv("ANDROID_SDK_ROOT")?.takeIf { it.isNotBlank() }?.let { add(File(it)) }
@@ -95,15 +99,24 @@ fun resolveNdkClang(rootDir: File): String {
 
     val hostTags = listOf("linux-x86_64", "linux-aarch64", "darwin-arm64", "darwin-x86_64", "windows-x86_64")
     val compilerNames = listOf("aarch64-linux-android31-clang", "aarch64-linux-android29-clang", "aarch64-linux-android21-clang")
-    val suffixes = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) listOf("", ".exe", ".cmd") else listOf("")
+    val isWindows = System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
     for (ndk in ndkCandidates) {
         for (host in hostTags) {
             val binDir = File(ndk, "toolchains/llvm/prebuilt/$host/bin")
             if (!binDir.isDirectory) continue
             for (name in compilerNames) {
-                for (suffix in suffixes) {
-                    val tool = File(binDir, name + suffix)
-                    if (tool.canExecute()) return tool.absolutePath
+                if (!isWindows) {
+                    val tool = File(binDir, name)
+                    if (tool.canExecute()) return NdkCompiler(tool.absolutePath, emptyList())
+                } else {
+                    val direct = File(binDir, "$name.exe")
+                    if (direct.canExecute()) return NdkCompiler(direct.absolutePath, emptyList())
+                    // The Windows NDK only ships batch/bash wrappers for the target compilers;
+                    // invoke clang.exe with the same --target flag the wrapper passes on.
+                    val driver = File(binDir, "clang.exe")
+                    if (driver.canExecute() && (File(binDir, name).exists() || File(binDir, "$name.cmd").exists())) {
+                        return NdkCompiler(driver.absolutePath, listOf("--target=${name.removeSuffix("-clang")}"))
+                    }
                 }
             }
         }
@@ -113,7 +126,9 @@ fun resolveNdkClang(rootDir: File): String {
 
 val compileKeyRecoverNative = tasks.register<CompileKeyRecoverNativeTask>("compileKeyRecoverNative") {
     sourceFile.set(layout.projectDirectory.file("src/main/cpp/hwh_keyrecover.c"))
-    clangPath.set(providers.provider { resolveNdkClang(rootDir) })
+    val compiler = providers.provider { resolveNdkClang(rootDir) }
+    clangPath.set(compiler.map { it.path })
+    targetArgs.set(compiler.map { it.targetArgs })
     outputDir.set(layout.buildDirectory.dir("generated/jniLibs/keyrecover"))
 }
 
