@@ -22,7 +22,7 @@
 
 ## 仓库来源与归属（Fork 说明）
 
-本仓库 **[4324264/huawei-health-panel](https://github.com/4324264/huawei-health-panel)** 是从原作者 **[CCCche/huawei-health-panel](https://github.com/CCCche/huawei-health-panel)** **Fork** 而来的个人修改版，默认分支 `main` 存放的是**本仓库维护者（GitHub [@4324264](https://github.com/4324264)）修改 / 新增后的完整源码**。以下明确区分原作者原有内容与本仓库新增 / 修改的源码：
+本仓库 **[4324264/huawei-health-panel-enhanced](https://github.com/4324264/huawei-health-panel-enhanced)** 是从原作者 **[CCCche/huawei-health-panel](https://github.com/CCCche/huawei-health-panel)** **Fork** 而来的个人修改版，默认分支 `main` 存放的是**本仓库维护者（GitHub [@4324264](https://github.com/4324264)）修改 / 新增后的完整源码**。以下明确区分原作者原有内容与本仓库新增 / 修改的源码：
 
 | 类别 | 内容 | 归属 |
 | --- | --- | --- |
@@ -31,7 +31,7 @@
 
 > - **版权与许可**：原项目版权归原作者 Orachen (CCCche) 所有，本仓库保留上游 [MIT License](LICENSE) 与原版权声明；本仓库新增 / 修改的部分同样以 MIT License 发布。
 > - **版本归属**：`v1.1.1` 及更早为上游原有内容；`v1.2.0`（`versionCode 64`）至 `v1.6.0`（`versionCode 74`）为本仓库（个人修改版）的新增与修复，详见下方[更新日志](#更新日志)。
-> - 上游仓库：<https://github.com/CCCche/huawei-health-panel> · 本仓库（Fork）：<https://github.com/4324264/huawei-health-panel>
+> - 上游仓库：<https://github.com/CCCche/huawei-health-panel> · 本仓库（Fork）：<https://github.com/4324264/huawei-health-panel-enhanced>
 
 ---
 
@@ -174,7 +174,7 @@
 ### 方式一：直接安装 Release APK（推荐）
 > 说明：本仓库当前版本为 `v1.6.0`（`versionCode = 74`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
 
-1. 下载 [Health Panel v1.1.1 预发行 APK（原作者上游版本）](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)；本仓库个人修改版（v1.6.0）请使用本仓库源码构建或查看本仓库 Releases。
+1. 下载本仓库个人修改版 **v1.6.0** APK：[health-panel-v1.6.0-vc74-debug.apk](https://github.com/4324264/huawei-health-panel-enhanced/releases/download/v1.6.0/health-panel-v1.6.0-vc74-debug.apk)（见本仓库 [Releases](https://github.com/4324264/huawei-health-panel-enhanced/releases)；SHA-256：`52f83d2850524c958e21b83d30ce9451c7ce349766cb9f3744ab3843e7852da8`）。如需原作者上游版本，可下载 [v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
 2. 在手机安装后打开 **Health Panel**：
    - 若设备已 Root 且安装有华为运动健康，点击同步即可自动定位/恢复密钥并解密导入 `hihealth_003.db`；
    - 或在「更多」中手动导入本地数据库副本或已解密的全量导出 ZIP。
