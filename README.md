@@ -29,7 +29,7 @@
 | **原作者原有（上游）** | 离线健康面板基础功能（摘要、浏览、体能训练、睡眠、心电图、身体测量、Pro Insights 等）、SQLCipher 解密与密钥恢复、`decrypt_db.py`、内置只读 MCP Server（`PanelMcpService`）、离线壳模块、原始 UI 设计与原始文档 | 原作者 **Orachen (CCCche)**，MIT License |
 | **本仓库新增 / 修改（个人源码）** | ① **AI 解读**（摘要卡片、原生视图栈对话页、MCP 工具调用、自定义 OpenAI 兼容服务商与云端模型列表、思考模式、按天对话与历史对话）<br>② **AI 训练计划**（体能训练页卡片、管理弹窗、个人资料与设备条件、AI 自动勾选设备、手动编辑、完成情况评估）<br>③ **摘要 / 浏览「自定义」**显示与排序<br>④ **Health Connect 写入**（13 类数据，自动 + 手动）<br>⑤ **本地网页服务**（手机内嵌只读 HTTP 服务，电脑浏览器打开网页版 / 桌面版视图）<br>⑥ **夜间模式切换动画**（长按主题图标设置时长与动画方式）与弹窗 / 同步状态等界面统一与修复<br>⑦ **Windows NDK 构建支持** | 本仓库维护者（GitHub [@4324264](https://github.com/4324264)），MIT License |
 
-> - **版权与许可**：原项目版权归原作者 Orachen (CCCche) 所有，本仓库保留上游 [MIT License](LICENSE) 与原版权声明；本仓库新增 / 修改的部分同样以 MIT License 发布。
+> - **版权与许可**：本仓库包含两部分代码，版权分属各自作者——**原作者 Orachen (CCCche)** 对上游原有代码享有版权；**本仓库维护者 不知风（GitHub [@4324264](https://github.com/4324264)）** 对本仓库新增 / 修改的代码享有版权（见 [LICENSE](LICENSE) 中的两行版权声明）。两部分均以 MIT License 发布，可自由使用、修改、分发，但须保留相应的版权声明与许可声明。
 > - **版本归属**：`v1.1.1` 及更早为上游原有内容；`v1.2.0`（`versionCode 64`）至 `v1.6.0`（`versionCode 74`）为本仓库（个人修改版）的新增与修复，详见下方[更新日志](#更新日志)。
 > - 上游仓库：<https://github.com/CCCche/huawei-health-panel> · 本仓库（Fork）：<https://github.com/4324264/huawei-health-panel-enhanced>
 
