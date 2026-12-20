@@ -7,7 +7,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Android-API%2031%2B%20(arm64--v8a)-3DDC84.svg" alt="Android" /></a>
     <a href="#环境要求"><img src="https://img.shields.io/badge/Root-Required-red.svg" alt="Root Required" /></a>
-    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.6.0-orange.svg" alt="Version v1.6.0" /></a>
+    <a href="#更新日志"><img src="https://img.shields.io/badge/Version-v1.6.15-orange.svg" alt="Version v1.6.15" /></a>
   </p>
 </div>
 
@@ -27,10 +27,10 @@
 | 类别 | 内容 | 归属 |
 | --- | --- | --- |
 | **原作者原有（上游）** | 离线健康面板基础功能（摘要、浏览、体能训练、睡眠、心电图、身体测量、Pro Insights 等）、SQLCipher 解密与密钥恢复、`decrypt_db.py`、内置只读 MCP Server（`PanelMcpService`）、离线壳模块、原始 UI 设计与原始文档 | 原作者 **Orachen (CCCche)**，MIT License |
-| **本仓库新增 / 修改（个人源码）** | ① **AI 解读**（摘要卡片、原生视图栈对话页、MCP 工具调用、自定义 OpenAI 兼容服务商与云端模型列表、思考模式、按天对话与历史对话）<br>② **AI 训练计划**（体能训练页卡片、管理弹窗、个人资料与设备条件、AI 自动勾选设备、手动编辑、完成情况评估）<br>③ **摘要 / 浏览「自定义」**显示与排序<br>④ **Health Connect 写入**（13 类数据，自动 + 手动）<br>⑤ **本地网页服务**（手机内嵌只读 HTTP 服务，电脑浏览器打开网页版 / 桌面版视图）<br>⑥ **夜间模式切换动画**（长按主题图标设置时长与动画方式）与弹窗 / 同步状态等界面统一与修复<br>⑦ **Windows NDK 构建支持** | 本仓库维护者（GitHub [@4324264](https://github.com/4324264)），MIT License |
+| **本仓库新增 / 修改（个人源码）** | ① **AI 解读**（摘要卡片、原生视图栈对话页、MCP 工具调用、自定义 OpenAI 兼容服务商与云端模型列表、思考模式、按天对话与历史对话）<br>② **AI 训练计划**（体能训练页卡片、管理弹窗、个人资料与设备条件、AI 自动勾选设备、手动编辑、完成情况评估）<br>③ **摘要 / 浏览「自定义」**显示与排序<br>④ **Health Connect 写入**（13 类数据，自动 + 手动）<br>⑤ **本地网页服务**（手机内嵌只读 HTTP 服务，电脑浏览器打开网页版 / 桌面版视图）<br>⑥ **夜间模式切换动画**（长按主题图标设置时长与动画方式）与弹窗 / 同步状态等界面统一与修复<br>⑦ **Windows NDK 构建支持**<br>⑧ **心脏健康研究 / 心率页增强**（真实心律数据解析与分类统计、本软件 RR 间期心律分类算法、脉搏波心律失常分析区间统计与预警范围、图表长按拖动读数） | 本仓库维护者（GitHub [@4324264](https://github.com/4324264)），MIT License |
 
 > - **版权与许可**：原项目版权归原作者 Orachen (CCCche) 所有，本仓库保留上游 [MIT License](LICENSE) 与原版权声明；本仓库新增 / 修改的部分同样以 MIT License 发布。
-> - **版本归属**：`v1.1.1` 及更早为上游原有内容；`v1.2.0`（`versionCode 64`）至 `v1.6.0`（`versionCode 74`）为本仓库（个人修改版）的新增与修复，详见下方[更新日志](#更新日志)。
+> - **版本归属**：`v1.1.1` 及更早为上游原有内容；`v1.2.0`（`versionCode 64`）至 `v1.6.15`（`versionCode 89`）为本仓库（个人修改版）的新增与修复，详见下方[更新日志](#更新日志)。
 > - 上游仓库：<https://github.com/CCCche/huawei-health-panel> · 本仓库（Fork）：<https://github.com/4324264/huawei-health-panel-enhanced>
 
 ---
@@ -119,7 +119,7 @@
 
 > 来源：**原作者原有（上游）**。
 - [`decrypt_db.py`](decrypt_db.py)：独立 Python CLI 工具，支持通过 OpenSSL `libcrypto`（`ctypes`）离线解密华为运动健康 `hihealth_003.db`（SQLCipher 4：`PBKDF2-HMAC-SHA512`、`page_size=4096`、`reserve=80`），并可选 `--recover-key` 与 `--verify-all-hmac`。
-- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.6.0`（`versionCode = 74`）。
+- [`android-app/panel`](android-app/panel)：核心主面板 APK（Kotlin + Chaquopy Python 3.12 + WebView + MCP Server + AI 解读），`v1.6.15`（`versionCode = 89`）。
 - [`android-app/offline`](android-app/offline)：轻量原生离线壳模块（Jetpack Compose + COUI-Kit + C 原生密钥恢复助推器）。
 - [`android-app/app`](android-app/app)：早期示例容器模块（已脱敏，域名与路径均为示例占位）。
 
@@ -172,9 +172,9 @@
 ## 快速开始
 
 ### 方式一：直接安装 Release APK（推荐）
-> 说明：本仓库当前版本为 `v1.6.0`（`versionCode = 74`，含 AI 解读按天对话、训练计划（管理 / 个人信息 / 设备条件 / 手动调整）、本地网页服务与 Health Connect 写入等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
+> 说明：本仓库当前版本为 `v1.6.15`（`versionCode = 89`，含心脏健康研究 / 心率页增强、本软件心律算法与图表长按拖动读数等，以及此前 AI 解读按天对话、训练计划、本地网页服务、Health Connect 写入、主题切换动画等）。自行构建的调试包位于 `android-app/panel/build/outputs/apk/debug/panel-debug.apk`；调试签名与官方发行版不同，若设备上已安装旧版需先卸载（或使用相同签名的发行构建）再安装。
 
-1. 下载本仓库个人修改版 **v1.6.0** APK：[health-panel-v1.6.0-vc74-debug.apk](https://github.com/4324264/huawei-health-panel-enhanced/releases/download/v1.6.0/health-panel-v1.6.0-vc74-debug.apk)（见本仓库 [Releases](https://github.com/4324264/huawei-health-panel-enhanced/releases)；SHA-256：`52f83d2850524c958e21b83d30ce9451c7ce349766cb9f3744ab3843e7852da8`）。如需原作者上游版本，可下载 [v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
+1. 下载本仓库个人修改版 **v1.6.15** APK：[health-panel-v1.6.15-vc89-debug.apk](https://github.com/4324264/huawei-health-panel-enhanced/releases/download/v1.6.15/health-panel-v1.6.15-vc89-debug.apk)（见本仓库 [Releases](https://github.com/4324264/huawei-health-panel-enhanced/releases)；SHA-256：`ec466c574cb050d2dbc21e35928f52910694b51196e57b5371521b795fbb79bd`）。如需原作者上游版本，可下载 [v1.1.1 预发行 APK](https://github.com/CCCche/huawei-health-panel/releases/download/v1.1.1/health-panel-v1.1.1-vc63.apk)。
 2. 在手机安装后打开 **Health Panel**：
    - 若设备已 Root 且安装有华为运动健康，点击同步即可自动定位/恢复密钥并解密导入 `hihealth_003.db`；
    - 或在「更多」中手动导入本地数据库副本或已解密的全量导出 ZIP。
@@ -285,6 +285,50 @@ export ANDROID_NDK_HOME=/path/to/android-ndk-r28c
 ## 更新日志
 
 > `v1.1.1` 及更早：原作者上游更新；`v1.2.0` 起：本仓库（个人修改版）的新增与修复。
+
+### `v1.6.15`（`versionCode = 89`）
+
+- **心率 脉搏波心律失常分析 · 长按调整预警范围**：长按「异常记录」卡片中的异常占比提示文字，打开 Liquid Glass「预警范围设置」弹窗，可分别调整「偶发上限」（默认 5%）与「关注上限」（默认 20%），带 ± 步进按钮、三色预览条与动态规则说明；自动限制在 1%–99% 并修正上下限顺序，保存到本机（`hwh_ppg_thresholds`）后即时重绘卡片。
+- **图表长按拖动顺滑度修复**：为测量统计与脉搏波心律失常分析等图表补全触控 / 防文字选中样式，移除 SVG `<title>` 悬浮提示，且仅在吸附刻度变化时重绘游标、高亮与读数；长按后拖动可顺滑显示对应位置数据，松手复位，不阻挡页面滚动。
+
+### `v1.6.13`（`versionCode = 87`）
+
+- **更多图表支持长按拖动读数**：心脏健康研究测量统计（折线 / 柱状）、心率 脉搏波心律失常分析、睡眠呼吸暂停近 7 天趋势、活动详情逐时图、通用研究折线图（高原 / 血压等趋势）均可长按出现竖线游标并拖动显示该时间点数据，松手恢复默认显示。
+- **心率 脉搏波心律失常分析 · 异常占比状态与设备信息**：异常记录圆角卡片右侧始终显示按所选区间异常占比分级的提示——未见异常（绿）、<5% 偶发，常见范围（绿）、5%–<20% 建议关注（橙）、≥20% 建议咨询医生（红）、检出疑似房颤即提示建议咨询医生（红）；仅高风险档默认展开。设备名称改从已保存的设备表读取（手环 / 手表 / 穿戴设备）；日期范围默认定位到最新一个有数据的单日，并记住上次选择（`hwh_ppg_range`）。
+
+### `v1.6.11`（`versionCode = 85`）
+
+- **心率 脉搏波心律失常分析 · 状态提示与区间记忆**：异常记录卡片改为始终显示异常占比状态提示并分级配色，日期范围默认最新单日并记住上次选择（设备标签与长按拖动读数在 v1.6.13 补全）。
+
+### `v1.6.10`（`versionCode = 84`）
+
+- **心脏健康研究 折线 / 柱状切换统一为 Liquid Glass**：分段开关滑块与应用内所有分段控件保持一致（液态玻璃材质，不再使用特殊高光或独立配色）；切换时新选中的文字短暂亮一下。
+- **心率 脉搏波心律失常分析 · 异常占比提示**：按所选区间异常次数 ÷ 总次数的比例给出关注提醒（该规则在 v1.6.13 细化为三档状态）。
+
+### `v1.6.9`（`versionCode = 83`）
+
+- **心率 脉搏波心律失常分析 · Liquid Glass 日期范围弹窗**：快捷范围 今天 / 近 7 天 / 近 30 天 / 全部 + 开始 / 结束日期，实时显示范围内测量次数。
+- **本软件算法心律分类校准**：按医学参考范围重新校准 RR 间期分类阈值（RR 240–2400 ms；疑似房颤 / 疑似早搏 / 不规则心律判定更贴近临床），升级后自动重新导入一次（`IMPORT_SCHEMA = 10`）。
+- **折线 / 柱状切换**改为紧凑的两段式拨动开关。
+
+### `v1.6.7`（`versionCode = 81`）
+
+- **心脏健康研究详情页定稿**：数据来源（华为健康研究 / 华为运动健康 / 本软件算法）放入「自定义」面板；保留全部板块，所有板块标题可点击折叠 / 展开（默认展开测量统计与心脏风险预测，使用 SVG 箭头并带动画）；检测记录筛选改为标题右侧弹窗并跟随所选日期范围。
+- **本软件算法数据源**：基于 RR 间期独立计算心律分类并写入 `pulse_arrhythmia_local` 表，与两个华为 App 的数据来源并列可选。
+- **心率页 脉搏波心律失常分析**：标题右侧可选日期范围，统计与异常记录随范围联动。
+
+### `v1.6.5`（`versionCode = 79`）
+
+- **心率页 · 最近异常记录卡片可折叠**：圆角卡片标题栏带折叠箭头；异常较多时默认展开并显示状态提示，无异常时箭头置灰不可展开。
+
+### `v1.6.4`（`versionCode = 78`）
+
+- **心率页板块自定义**：心电图与脉搏波心律失常分析为两个独立可选板块，页面右上角新增「自定义」按钮（默认隐藏心电图，仅显示脉搏波心律失常分析）；新增华为运动健康 脉搏波心律失常分析数据导入与最近异常记录（可点击查看逐拍详情）。
+
+### `v1.6.3`（`versionCode = 77`）
+
+- **心脏健康研究详情页重构**：测量统计合并为单一板块（日 / 周 / 月 / 6 个月 / 年切换、数据来源切换、折线图 / 柱状图切换）；检测记录新增分类筛选；房颤风险预测 / 预测统计 / 预测历史可读化展示；研究数据不可读来源会列出具体原因（如加密插件库暂不可读）。
+- **心脏健康研究数据解析**：新增从 `Plugin_heartstudy_heart.db` 的 `CYCLE_CHECK_RRBEAN` 等表读取真实自动测量记录、筛查报告、逐拍数据与心律分类统计。
 
 ### `v1.6.0`（`versionCode = 74`）
 
